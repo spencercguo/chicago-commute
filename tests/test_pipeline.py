@@ -85,7 +85,7 @@ def test_processed_metro_summary_invariants(year: int) -> None:
     assert df["at_work"].max() > 2_000_000
 
 
-@pytest.mark.parametrize("year", [2019, 2024])
+@pytest.mark.parametrize("year", [2019, 2024, 2026])
 def test_traffic_correlation_outputs(year: int) -> None:
     summary_path = DATA_PROCESSED / f"region_correlation_summary_{year}.parquet"
     if not summary_path.exists():
@@ -144,7 +144,7 @@ def test_corridor_slab_clipping_geometry() -> None:
     assert np.isclose(ov_lo[0], -4.0) and np.isclose(ov_hi[0], 4.0)
 
 
-@pytest.mark.parametrize("year", [2019, 2024])
+@pytest.mark.parametrize("year", [2019, 2024, 2026])
 def test_corridor_analysis_outputs(year: int) -> None:
     sum_path = DATA_PROCESSED / f"corridor_correlation_summary_{year}.parquet"
     asym_path = DATA_PROCESSED / f"corridor_directional_asymmetry_{year}.parquet"
@@ -192,6 +192,7 @@ def test_web_explorer_assets_and_contracts() -> None:
     summary = json.loads(summary_path.read_text(encoding="utf-8"))
     assert summary["n_bins"] == N_TIME_BINS
     assert set(summary["years"]) == {2019, 2024}
+    assert {2019, 2024, 2026}.issubset(set(summary["traffic_years"]))
 
     h3_meta = json.loads(h3_meta_path.read_text(encoding="utf-8"))
     n_cells = h3_meta["n_cells"]
@@ -204,7 +205,10 @@ def test_web_explorer_assets_and_contracts() -> None:
 
     regions = json.loads(regions_path.read_text(encoding="utf-8"))
     assert len(regions["features"]) == 29
+    assert "2026" in regions["features"][0]["properties"]["diurnal"]
 
     corridors = json.loads(corridors_path.read_text(encoding="utf-8"))
     assert len(corridors["corridors"]) == len(TOP_ARTERIAL_CORRIDORS)
     assert len(corridors["segments"]) >= 500
+    first_corr = next(iter(corridors["corridors"].values()))
+    assert "2026" in first_corr["asymmetry"]

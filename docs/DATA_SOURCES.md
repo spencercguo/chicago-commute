@@ -56,21 +56,22 @@ All datasets below are public domain or open government data. Raw downloads are 
 * **How it's measured:** Congestion estimates on ~300 miles of **arterial (non-freeway)** streets, computed every 10 minutes from CTA bus GPS traces.
 * **Verified & Ingested Chicago Data Portal Dataset IDs:**
   1. **Historical Congestion Estimates by Region — 2018–2026 (`kf7e-cur8`):**
-     * Coverage: `2018-03-09` through `2026-04-30` (~10.78M rows across 29 regions).
+     * Coverage: `2018-03-09` through `2026-04-30T01:10:21` (~10.78M rows across 29 regions; formally deprecated `2026-08-06`).
      * Schema: `time`, `region_id`, `region`, `speed` (`0` or `-1` = missing), `bus_count`, `num_reads`, `hour`, `day_of_week`, `month`, `description`, `west`, `east`, `south`, `north`, `record_id`.
-     * *Ingestion:* Full calendar years `2019` and `2024` downloaded month-by-month, filtered to clean non-holiday weekdays and `0 < speed < 80 mph`.
+     * *Ingestion:* Full calendar years `2019` and `2024`, plus partial **`2026` (Jan–Apr 2026; 441,559 valid obs / 307,820 clean weekday obs)**, downloaded month-by-month and filtered to clean non-holiday weekdays and `0 < speed < 80 mph`.
   2. **Traffic Regions Metadata (`t2qc-9pjd`, deprecated live feed):**
      * 29 region bounding-box definitions (`_region_id`, `region`, `_description`, `_west`, `_east`, `_south`, `_north`).
   3. **Historical Congestion Estimates by Segment (`sxs8-h27x` & `4g9f-3jbs`):**
      * **2018–2023 (`sxs8-h27x`):** Used for `2019` baseline (**734,340** valid weekday observations across 549 segments in 11 corridors).
-     * **2024–2026 (`4g9f-3jbs`):** Used for `2024` comparison (**748,815** valid weekday observations across 549 segments in 11 corridors).
+     * **2024–2026 (`4g9f-3jbs`):** Used for `2024` (**748,815** valid weekday observations) and partial **`2026` (Jan–Apr; 838,745 valid weekday observations across 549 segments in 11 corridors)** — `n4j6-wkkf` officially points here as containing all its historical data through `2026-04-30T01:10:21`.
      * Schema (identical across both archives): `time`, `segment_id`, `speed`, `street`, `direction`, `from_street`, `to_street`, `length`, `street_heading`, `bus_count`, `message_count`, `hour`, `day_of_week`, `month`, `start_latitude`, `start_longitude`, `end_latitude`, `end_longitude`.
-     * *Sampling Window:* 3 seasonally matched clean non-holiday Mon–Fri workweeks per year (`Jul 15–19`, `Sep 16–20`, `Oct 7–11` — 15 weekdays/year) across 11 major corridors (`Western`, `Ashland`, `Cicero`, `Halsted`, `Pulaski`, `Lake Shore Dr`, `Roosevelt`, `North`, `Irving Park`, `Milwaukee`, `Michigan`).
-  4. **Segment Metadata & Endpoints (`n4j6-wkkf`):**
-     * **1,257** arterial segments with start/end coordinates (`start_lon`, `_lif_lat`, `_lit_lon`, `_lit_lat`), `_direction`, `_fromst`, `_tost`, and `_length` (miles).
+     * *Sampling Window:* 3 clean non-holiday Mon–Fri workweeks per year (15 weekdays/year) across 11 major corridors (`Western`, `Ashland`, `Cicero`, `Halsted`, `Pulaski`, `Lake Shore Dr`, `Roosevelt`, `North`, `Irving Park`, `Milwaukee`, `Michigan`): `Jul / Sep / Oct` for `2019` & `2024`; `Feb 9–13`, `Mar 16–20`, `Apr 20–24` for `2026`.
+  4. **Segment Metadata & Endpoints (`n4j6-wkkf`, deprecated live snapshot):**
+     * **1,257** arterial segments with start/end coordinates (`start_lon`, `_lif_lat`, `_lit_lon`, `_lit_lat`), `_direction`, `_fromst`, `_tost`, and `_length` (miles); frozen at `2026-04-30 01:10:21` and deprecated `2026-08-06`.
   5. **Boundaries — Community Areas (`igwz-8jzy`):**
      * Official 77 Community Area polygons (GeoJSON) for city context & overlay.
 * **Known Caveats:**
   * Measures **arterial streets only** (excludes expressways like I-90/94, I-290, I-55 — though expressway construction such as the 2024 Kennedy project can spill traffic onto nearby arterials like Lake Shore Dr and Milwaukee Ave).
   * Derived from **CTA bus GPS speeds**, which include stop dwell times and vary by street geometry — analyzed primarily via **relative speed drop %** below overnight free-flow (`01:00–04:00` median, `p95` fallback) per **ADR-005**.
-  * **2024 Feed Outage:** Regional archive `kf7e-cur8` has a data outage in April–May 2024, and the `4g9f-3jbs` segment archive begins mid-2024; matching both years to `Jul / Sep / Oct` avoids seasonal bias.
+  * **2024 Feed Outage:** Regional archive `kf7e-cur8` has a data outage in April–May 2024, and the `4g9f-3jbs` segment archive begins mid-2024; matching 2019 & 2024 to `Jul / Sep / Oct` avoids seasonal bias.
+  * **2026 Partial Year & Deprecation (`c28d-stgw`):** All Traffic Tracker feeds were deprecated on `2026-08-06`, with final speed observations on `2026-04-30 01:10:21` (and overnight `:30` polls omitted between `00:30–04:30` in 2026). Because 2026 LODES/ACS are not yet published, 2026 traffic speeds are paired against the latest **2024 LODES/ACS** commuter demand baseline.

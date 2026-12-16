@@ -36,7 +36,11 @@ def _(mo):
 @app.cell
 def _(DATA_PROCESSED, duckdb, mo):
     year_dropdown = mo.ui.dropdown(
-        options={"2024 (Post-COVID)": 2024, "2019 (Pre-COVID)": 2019},
+        options={
+            "2026* (Jan–Apr, vs 2024 LODES)": 2026,
+            "2024 (Post-COVID)": 2024,
+            "2019 (Pre-COVID)": 2019,
+        },
         value="2024 (Post-COVID)",
         label="Year",
     )
