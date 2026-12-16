@@ -993,11 +993,11 @@
     });
 
     // Collapsible left & right drawers
-    document.getElementById("btn-collapse-left").addEventListener("click", () => setPanelCollapsed("left", true));
-    document.getElementById("btn-restore-left").addEventListener("click", () => setPanelCollapsed("left", false));
-    document.getElementById("btn-collapse-right").addEventListener("click", () => setPanelCollapsed("right", true));
-    document.getElementById("btn-restore-right").addEventListener("click", () => setPanelCollapsed("right", false));
-    document.getElementById("map").addEventListener("pointerdown", () => {
+    document.getElementById("btn-collapse-left")?.addEventListener("click", () => setPanelCollapsed("left", true));
+    document.getElementById("btn-restore-left")?.addEventListener("click", () => setPanelCollapsed("left", false));
+    document.getElementById("btn-collapse-right")?.addEventListener("click", () => setPanelCollapsed("right", true));
+    document.getElementById("btn-restore-right")?.addEventListener("click", () => setPanelCollapsed("right", false));
+    document.getElementById("map")?.addEventListener("pointerdown", () => {
       if (isMobileViewport() && (!state.leftCollapsed || !state.rightCollapsed)) {
         state.leftCollapsed = true;
         state.rightCollapsed = true;
