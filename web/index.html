@@ -46,6 +46,7 @@
     <div class="section">
       <label class="section-label">Vintage</label>
       <div class="segmented" id="year-tabs">
+        <button class="seg-btn" data-year="2026" title="Partial 2026 traffic speeds (Jan–Apr 2026; paired with 2024 LODES)">2026*</button>
         <button class="seg-btn active" data-year="2024">2024</button>
         <button class="seg-btn" data-year="2019">2019</button>
         <button class="seg-btn" data-year="diff">19&rarr;24</button>
@@ -164,6 +165,7 @@
         <div class="modal-header-controls">
           <select id="inspector-entity-select" class="select-input select-compact" style="display: none;"></select>
           <div class="segmented segmented-compact" id="inspector-year-tabs">
+            <button class="seg-btn" data-iyr="2026" title="Partial 2026 traffic speeds (Jan–Apr 2026)">2026*</button>
             <button class="seg-btn active" data-iyr="2024">2024</button>
             <button class="seg-btn" data-iyr="2019">2019</button>
           </div>
@@ -209,7 +211,7 @@
       <div class="modal-header">
         <div>
           <h2 id="help-modal-title">Analysis Guide &amp; Documentation</h2>
-          <p class="modal-sub">Chicago Commute &amp; Arterial Traffic Explorer (2019 vs. 2024)</p>
+          <p class="modal-sub">Chicago Commute &amp; Arterial Traffic Explorer (2019, 2024 &amp; 2026*)</p>
         </div>
         <button id="btn-close-help" class="icon-btn" title="Close (Esc)">&times;</button>
       </div>
@@ -285,14 +287,15 @@
             <li><strong>Census LEHD LODES 8 (2019 &amp; 2024):</strong> Tri-state <code>IL</code>, <code>IN</code>, <code>WI</code> main + aux block-level OD tables &amp; crosswalks (4.87M metro OD pairs in 2024).</li>
             <li><strong>Census ACS 5-Year Summary Files (2015–2019 &amp; 2020–2024):</strong> Tract &amp; county tables <code>B08301</code> (mode &amp; WFH), <code>B08302</code> (departure time), and <code>B08303</code> (travel time).</li>
             <li><strong>BLS ATUS:</strong> Weekday full-time / part-time work-shift duration mixture (79% FT &mu;=8.6h, 21% PT &mu;=4.5h).</li>
-            <li><strong>City of Chicago Traffic Tracker (Data Portal):</strong> Regional archive <code>kf7e-cur8</code> + boundaries <code>t2qc-9pjd</code>; Segment archives <code>sxs8-h27x</code> (2019) &amp; <code>4g9f-3jbs</code> (2024) + segment endpoints <code>n4j6-wkkf</code>.</li>
+            <li><strong>City of Chicago Traffic Tracker (Data Portal):</strong> Regional archive <code>kf7e-cur8</code> (2019, 2024, Jan–Apr 2026) + boundaries <code>t2qc-9pjd</code>; Segment archives <code>sxs8-h27x</code> (2019) &amp; <code>4g9f-3jbs</code> (2024 &amp; Jan–Apr 2026) + segment endpoints <code>n4j6-wkkf</code>.</li>
           </ul>
 
           <h3>Known Caveats</h3>
           <ul class="doc-list">
             <li><strong>Arterials only:</strong> Traffic Tracker covers ~300 miles of major arterial streets and excludes expressways (I-90/94, I-290, I-55), though expressway construction (e.g., 2024 Kennedy project) can spill congestion onto Lake Shore Dr and Milwaukee Ave.</li>
             <li><strong>CTA bus GPS probes:</strong> Raw speeds include bus stop dwell time; use <em>Speed Drop %</em> rather than raw mph when comparing corridors.</li>
-            <li><strong>2024 feed outage &amp; seasonal matching:</strong> The regional feed had an outage in Apr–May 2024, and the 2024 segment archive begins mid-2024. Corridor metrics use 3 seasonally matched clean workweeks (Jul, Sep, Oct = 15 weekdays / ~750k observations per year) for apples-to-apples 2019 vs. 2024 comparisons.</li>
+            <li><strong>2026* partial year &amp; Aug 6, 2026 deprecation:</strong> The City of Chicago formally deprecated all Traffic Tracker datasets (<code>n4j6-wkkf</code>, <code>4g9f-3jbs</code>, <code>kf7e-cur8</code>, <code>t2qc-9pjd</code>) on <strong>Aug 6, 2026</strong>, with final speed readings recorded on <strong>Apr 30, 2026</strong>. The <code>2026*</code> vintage covers <strong>Jan–Apr 2026</strong> (all 4 months for regions; 3 clean Feb/Mar/Apr workweeks for corridors) paired against the latest available <strong>2024 LODES/ACS</strong> commuter demand baseline.</li>
+            <li><strong>2024 feed outage &amp; seasonal matching:</strong> The regional feed had an outage in Apr–May 2024, and the 2024 segment archive begins mid-2024. Corridor metrics use 3 clean workweeks per year (Jul/Sep/Oct for 2019 &amp; 2024; Feb/Mar/Apr for 2026) totaling 15 weekdays (~750k observations) per vintage.</li>
           </ul>
         </section>
       </div>

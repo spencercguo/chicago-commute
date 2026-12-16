@@ -17,9 +17,11 @@ import pandas as pd
 from chicago_commute.config import (
     DATA_INTERIM,
     DATA_PROCESSED,
+    DEFAULT_TRAFFIC_YEARS,
     DEFAULT_YEARS,
     N_TIME_BINS,
     ROOT_DIR,
+    TRAFFIC_YEAR_META,
 )
 
 logger = logging.getLogger(__name__)
@@ -62,11 +64,22 @@ def _offset_segment_coords(
 
 def export_web_data(
     years: tuple[int, ...] = DEFAULT_YEARS,
+    traffic_years: tuple[int, ...] = DEFAULT_TRAFFIC_YEARS,
     min_h3_present: float = 25.0,
 ) -> dict[str, Path]:
     """Export compact JSON & binary TypedArray payloads into web/data/ for 60fps browser visualization."""
     WEB_DATA_DIR.mkdir(parents=True, exist_ok=True)
     sorted_years = sorted(years)
+    # Keep traffic years that have been processed (always includes demand years if built)
+    available_traffic_years = sorted(
+        {
+            yr
+            for yr in (*sorted_years, *traffic_years)
+            if (DATA_PROCESSED / f"region_correlation_summary_{yr}.parquet").exists()
+        }
+    )
+    if not available_traffic_years:
+        available_traffic_years = list(sorted_years)
 
     out_paths: dict[str, Path] = {
         "summary": WEB_DATA_DIR / "summary.json",
@@ -106,6 +119,8 @@ def export_web_data(
                     "clean_output": raw_a.get("clean_output", {}),
                     "distance_filter": raw_a.get("distance_filter", {}),
                 }
+
+        for yr in available_traffic_years:
             tr_file = DATA_PROCESSED / f"traffic_correlation_report_{yr}.json"
             if tr_file.exists():
                 traffic_reports[str(yr)] = json.loads(tr_file.read_text(encoding="utf-8"))
@@ -117,12 +132,26 @@ def export_web_data(
         diff_summary = json.loads(diff_summary_file.read_text(encoding="utf-8")) if diff_summary_file.exists() else {}
         corr_diff_file = DATA_PROCESSED / "corridor_diff_report_2019_2024.json"
         corr_diff_report = json.loads(corr_diff_file.read_text(encoding="utf-8")) if corr_diff_file.exists() else {}
+        corr_diff_24_26_file = DATA_PROCESSED / "corridor_diff_report_2024_2026.json"
+        corr_diff_24_26_report = (
+            json.loads(corr_diff_24_26_file.read_text(encoding="utf-8")) if corr_diff_24_26_file.exists() else {}
+        )
 
         demo_diff_file = DATA_PROCESSED / "diff_demographics_2019_2024.parquet"
         demo_diff = pd.read_parquet(demo_diff_file).to_dict(orient="records") if demo_diff_file.exists() else []
 
+        traffic_year_meta = {
+            str(yr): TRAFFIC_YEAR_META.get(
+                yr,
+                {"label": str(yr), "demand_year": yr, "partial": False, "coverage": str(yr)},
+            )
+            for yr in available_traffic_years
+        }
+
         summary_payload = {
             "years": sorted_years,
+            "traffic_years": available_traffic_years,
+            "traffic_year_meta": traffic_year_meta,
             "n_bins": N_TIME_BINS,
             "bin_minutes": 10,
             "metro_diurnal": metro_diurnal,
@@ -131,6 +160,7 @@ def export_web_data(
             "corridor_reports": corridor_reports,
             "diff_summary": diff_summary,
             "corridor_diff_report": corr_diff_report,
+            "corridor_diff_2024_2026_report": corr_diff_24_26_report,
             "demographics_diff": demo_diff,
         }
         out_paths["summary"].write_text(json.dumps(summary_payload, separators=(",", ":")), encoding="utf-8")
@@ -230,7 +260,7 @@ def export_web_data(
 
         reg_summary_by_yr: dict[int, dict[int, dict[str, Any]]] = {}
         reg_diurnal_by_yr: dict[int, dict[int, dict[str, list[float | None]]]] = {}
-        for yr in sorted_years:
+        for yr in available_traffic_years:
             s_df = pd.read_parquet(DATA_PROCESSED / f"region_correlation_summary_{yr}.parquet")
             reg_summary_by_yr[yr] = s_df.set_index("region_id").to_dict(orient="index")
 
@@ -262,7 +292,7 @@ def export_web_data(
                 "summary": {},
                 "diurnal": {},
             }
-            for yr in sorted_years:
+            for yr in available_traffic_years:
                 sr = reg_summary_by_yr[yr].get(rid, {})
                 props["summary"][str(yr)] = {
                     "freeflow_mph": round(float(sr.get("freeflow_speed_mph", 0.0)), 1),
@@ -278,6 +308,17 @@ def export_web_data(
                     "transit_share_pct": round(float(sr.get("transit_share_of_flux", 0.0)) * 100.0, 1),
                 }
                 props["diurnal"][str(yr)] = reg_diurnal_by_yr[yr].get(rid, {})
+
+            if 2024 in reg_summary_by_yr and 2026 in reg_summary_by_yr:
+                s24 = reg_summary_by_yr[2024].get(rid, {})
+                s26 = reg_summary_by_yr[2026].get(rid, {})
+                if s24 and s26:
+                    props["diff_24_26"] = {
+                        "am_speed_diff_mph": round(float(s26["am_median_speed_mph"] - s24["am_median_speed_mph"]), 2),
+                        "pm_speed_diff_mph": round(float(s26["pm_median_speed_mph"] - s24["pm_median_speed_mph"]), 2),
+                        "am_drop_pt_change": round(float(s26["am_speed_drop_pct"] - s24["am_speed_drop_pct"]) * 100.0, 1),
+                        "pm_drop_pt_change": round(float(s26["pm_speed_drop_pct"] - s24["pm_speed_drop_pct"]) * 100.0, 1),
+                    }
 
             dr = reg_diff_map.get(rid)
             if dr:
@@ -298,13 +339,19 @@ def export_web_data(
 
         # 4. Directional Arterial Corridors & Segments (T-013)
         corridors_payload: dict[str, Any] = {"corridors": {}, "segments": []}
-        has_corridors = all((DATA_PROCESSED / f"corridor_commute_traffic_{yr}.parquet").exists() for yr in sorted_years)
+        corridor_years = [
+            yr
+            for yr in available_traffic_years
+            if (DATA_PROCESSED / f"corridor_commute_traffic_{yr}.parquet").exists()
+        ]
 
-        if has_corridors:
+        if corridor_years:
             corr_diff_path = DATA_PROCESSED / "diff_corridors_2019_2024.parquet"
             corr_diff_df = pd.read_parquet(corr_diff_path) if corr_diff_path.exists() else pd.DataFrame()
+            corr_diff_24_26_path = DATA_PROCESSED / "diff_corridors_2024_2026.parquet"
+            corr_diff_24_26_df = pd.read_parquet(corr_diff_24_26_path) if corr_diff_24_26_path.exists() else pd.DataFrame()
 
-            for yr in sorted_years:
+            for yr in corridor_years:
                 cj_df = pd.read_parquet(DATA_PROCESSED / f"corridor_commute_traffic_{yr}.parquet")
                 cs_df = pd.read_parquet(DATA_PROCESSED / f"corridor_correlation_summary_{yr}.parquet")
                 ca_df = pd.read_parquet(DATA_PROCESSED / f"corridor_directional_asymmetry_{yr}.parquet")
@@ -374,9 +421,21 @@ def export_web_data(
                             "pm_flux_pct": round(float(drow["pm_flux_pct_change"]) * 100.0, 1),
                         }
 
-            # Merge 2019 & 2024 segment summaries so each segment carries both years' AM/PM speeds + directional flux
-            seg_frames = {yr: pd.read_parquet(DATA_PROCESSED / f"segment_corridor_summary_{yr}.parquet") for yr in sorted_years}
-            base_seg = seg_frames[sorted_years[-1]].copy()
+            if not corr_diff_24_26_df.empty:
+                for _, drow in corr_diff_24_26_df.iterrows():
+                    st = str(drow["street"])
+                    d = str(drow["direction"])
+                    if st in corridors_payload["corridors"] and d in corridors_payload["corridors"][st]["directions"]:
+                        corridors_payload["corridors"][st]["directions"][d]["diff_24_26"] = {
+                            "am_speed_diff_mph": round(float(drow["am_speed_diff_mph"]), 2),
+                            "pm_speed_diff_mph": round(float(drow["pm_speed_diff_mph"]), 2),
+                            "am_drop_pt_change": round(float(drow["am_drop_pct_pt_change"]) * 100.0, 1),
+                            "pm_drop_pt_change": round(float(drow["pm_drop_pct_pt_change"]) * 100.0, 1),
+                        }
+
+            # Merge segment summaries across all available traffic years so each segment carries AM/PM speeds + directional flux
+            seg_frames = {yr: pd.read_parquet(DATA_PROCESSED / f"segment_corridor_summary_{yr}.parquet") for yr in corridor_years}
+            base_seg = seg_frames[corridor_years[-1]].copy()
             seg_by_yr = {yr: df.set_index("segment_id") for yr, df in seg_frames.items()}
 
             for seg in base_seg.itertuples(index=False):
@@ -393,7 +452,7 @@ def export_web_data(
                     "path": path_coords,
                     "stats": {},
                 }
-                for yr in sorted_years:
+                for yr in corridor_years:
                     if sid in seg_by_yr[yr].index:
                         r = seg_by_yr[yr].loc[sid]
                         seg_rec["stats"][str(yr)] = {

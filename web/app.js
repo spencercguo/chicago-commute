@@ -33,11 +33,11 @@
     ],
     regions: [
       { id: "drop_flux", label: "Speed Drop % vs. Commuter Flux" },
-      { id: "speed_yoy", label: "2024 vs. 2019 Speed (mph)" },
+      { id: "speed_yoy", label: "2026* vs. 2024 vs. 2019 Speed (mph)" },
     ],
     corridors: [
       { id: "dir_drop_flux", label: "Directional Speed Drop % & Flux" },
-      { id: "dir_speed_yoy", label: "Directional Speed mph (2024 vs 2019)" },
+      { id: "dir_speed_yoy", label: "Directional Speed mph (2026* / 2024 / 2019)" },
     ],
   };
 
@@ -170,11 +170,20 @@
     return state.year === "diff" ? "2024" : state.year;
   }
 
+  function demandYearKey(yrKey = activeYearKey()) {
+    return data.summary?.metro_diurnal?.[yrKey] ? yrKey : "2024";
+  }
+
+  function vintageLabel(yrKey) {
+    return yrKey === "2026" ? "2026* (Jan–Apr)" : yrKey;
+  }
+
   // ---------- Data Access Helpers ----------
   function getH3Value(cellIdx, yearKey, metricId, bin) {
     if (yearKey === "diff") return data.h3Items[cellIdx].diff;
     const meta = METRIC_OPTIONS.h3.find((m) => m.id === metricId) || METRIC_OPTIONS.h3[0];
-    const arr = data.h3Bins[yearKey];
+    const resolvedYr = data.h3Bins[yearKey] ? yearKey : "2024";
+    const arr = data.h3Bins[resolvedYr];
     const nCells = data.h3Cells.n_cells;
     return arr[(meta.binIdx * 144 + bin) * nCells + cellIdx];
   }
@@ -513,14 +522,15 @@
     const drawerHeading = document.getElementById("drawer-heading");
     const { mode, timeBin } = state;
     const yrKey = activeYearKey();
+    const dYrKey = demandYearKey(yrKey);
 
-    const metro = data.summary.metro_diurnal[yrKey];
-    const audit = data.summary.audits[yrKey]?.clean_output || {};
+    const metro = data.summary.metro_diurnal[dYrKey];
+    const audit = data.summary.audits[dYrKey]?.clean_output || {};
     const tRep = data.summary.traffic_reports[yrKey] || {};
     const cRep = data.summary.corridor_reports[yrKey] || {};
 
     if (mode === "h3") {
-      drawerHeading.textContent = `Metro Pulse (${yrKey})`;
+      drawerHeading.textContent = yrKey === "2026" ? "Metro Pulse (2024 LODES)" : `Metro Pulse (${yrKey})`;
       kpiGrid.innerHTML = `
         <div class="kpi-card">
           <div class="kpi-label">At Work (${formatTime(timeBin)})</div>
@@ -549,8 +559,16 @@
       const subTotal = highlights.find((h) => h.work_zone.startsWith("Suburban") && h.dimension === "Total");
       const cbdSe03 = highlights.find((h) => h.work_zone.startsWith("Central") && h.segment.startsWith("SE03"));
 
-      detailTitle.textContent = "2019 → 2024 Structural Shift";
-      detailBody.innerHTML = `
+      detailTitle.textContent = yrKey === "2026" ? "2026* Traffic Vintage Note" : "2019 → 2024 Structural Shift";
+      detailBody.innerHTML =
+        yrKey === "2026"
+          ? `
+        <div class="detail-row"><span>H3 Commuter Baseline</span><span class="detail-val">2024 LODES + ACS</span></div>
+        <div class="detail-row"><span>2026* Traffic Coverage</span><span class="detail-val badge-pos">Jan–Apr 2026</span></div>
+        <div class="detail-row"><span>Feed Deprecation</span><span class="detail-val">Aug 6, 2026 (final Apr 30)</span></div>
+        <div class="detail-row"><span>Switch Layer</span><span class="detail-val">Regions / Corridors for 2026*</span></div>
+      `
+          : `
         <div class="detail-row"><span>Metro WFH Share</span><span class="detail-val">${data.summary.audits["2019"]?.clean_output?.effective_wfh_pct}% &rarr; ${data.summary.audits["2024"]?.clean_output?.effective_wfh_pct}%</span></div>
         <div class="detail-row"><span>CBD Physical Commuters</span><span class="detail-val badge-neg">${cbdTotal ? fmtSigned(cbdTotal.physical_pct, "%") : "—"}</span></div>
         <div class="detail-row"><span>CBD High-Wage (SE03)</span><span class="detail-val badge-neg">${cbdSe03 ? fmtSigned(cbdSe03.physical_pct, "%") : "—"}</span></div>
@@ -561,7 +579,7 @@
       const p = feat.properties;
       const sum = p.summary[yrKey] || {};
       const diu = p.diurnal[yrKey] || {};
-      drawerHeading.textContent = `Region #${p.region_id} (${yrKey})`;
+      drawerHeading.textContent = `Region #${p.region_id} (${vintageLabel(yrKey)})`;
       kpiGrid.innerHTML = `
         <div class="kpi-card">
           <div class="kpi-label">Speed (${formatTime(timeBin)})</div>
@@ -588,7 +606,15 @@
       const cityR = tRep.citywide_diurnal?.commuter_flux_vs_speed_drop;
       const xsPm = tRep.cross_regional_29?.log_pm_flux_per_km2_vs_pm_speed_drop;
       detailTitle.textContent = p.region;
-      detailBody.innerHTML = `
+      detailBody.innerHTML =
+        yrKey === "2026" && p.diff_24_26
+          ? `
+        <div class="detail-row"><span>Coverage (Demand)</span><span class="detail-val">Jan–Apr 2026 (2024 LODES)</span></div>
+        <div class="detail-row"><span>Citywide &rho; (Flux vs Drop)</span><span class="detail-val badge-pos">${cityR?.spearman_rho ?? "—"} (+${tRep.citywide_diurnal?.best_citywide_lag?.lag_minutes ?? 0}m)</span></div>
+        <div class="detail-row"><span>24&rarr;26 AM Speed &Delta;</span><span class="detail-val">${fmtSigned(p.diff_24_26.am_speed_diff_mph, " mph", 2)}</span></div>
+        <div class="detail-row"><span>24&rarr;26 PM Speed &Delta;</span><span class="detail-val">${fmtSigned(p.diff_24_26.pm_speed_diff_mph, " mph", 2)}</span></div>
+      `
+          : `
         <div class="detail-row"><span>Citywide &rho; (Flux vs Drop)</span><span class="detail-val badge-pos">${cityR?.spearman_rho ?? "—"} (+${tRep.citywide_diurnal?.best_citywide_lag?.lag_minutes ?? 0}m)</span></div>
         <div class="detail-row"><span>29-Region PM r</span><span class="detail-val">${xsPm?.pearson_r ?? "—"}</span></div>
         <div class="detail-row"><span>19&rarr;24 Work Shift</span><span class="detail-val ${(p.diff?.peak_work_pct ?? 0) >= 0 ? "badge-pos" : "badge-neg"}">${fmtSigned(p.diff?.peak_work_pct, "%")}</span></div>
@@ -603,7 +629,7 @@
       const asym = corr.asymmetry?.[yrKey] || {};
       const rev = cRep.directional_reversal_validation || {};
 
-      drawerHeading.textContent = `${corr.street} (${yrKey})`;
+      drawerHeading.textContent = `${corr.street} (${vintageLabel(yrKey)})`;
       kpiGrid.innerHTML = `
         <div class="kpi-card">
           <div class="kpi-label">${posD} (${formatTime(timeBin)})</div>
@@ -627,14 +653,15 @@
         </div>
       `;
 
-      const posDiff = posObj?.diff || {};
-      const negDiff = negObj?.diff || {};
+      const posDiff = yrKey === "2026" ? posObj?.diff_24_26 || {} : posObj?.diff || {};
+      const negDiff = yrKey === "2026" ? negObj?.diff_24_26 || {} : negObj?.diff || {};
+      const diffLbl = yrKey === "2026" ? "24&rarr;26 PM &Delta;" : "19&rarr;24 PM &Delta;";
       detailTitle.textContent = `${corr.street} Directional Breakdown`;
       detailBody.innerHTML = `
         <div class="detail-row"><span>${posD} AM / PM Drop</span><span class="detail-val">${posObj?.summary?.[yrKey]?.am_drop_pct}% / ${posObj?.summary?.[yrKey]?.pm_drop_pct}%</span></div>
         <div class="detail-row"><span>${negD} AM / PM Drop</span><span class="detail-val">${negObj?.summary?.[yrKey]?.am_drop_pct}% / ${negObj?.summary?.[yrKey]?.pm_drop_pct}%</span></div>
         <div class="detail-row"><span>Flux Swing (${posD}&minus;${negD})</span><span class="detail-val">${fmtSigned(asym.flux_swing, "", 3)}</span></div>
-        <div class="detail-row"><span>19&rarr;24 PM &Delta; (${posD}/${negD})</span><span class="detail-val">${fmtSigned(posDiff.pm_speed_diff_mph, "", 1)} / ${fmtSigned(negDiff.pm_speed_diff_mph, " mph", 1)}</span></div>
+        <div class="detail-row"><span>${diffLbl} (${posD}/${negD})</span><span class="detail-val">${fmtSigned(posDiff.pm_speed_diff_mph, "", 1)} / ${fmtSigned(negDiff.pm_speed_diff_mph, " mph", 1)}</span></div>
       `;
     }
   }
@@ -645,16 +672,17 @@
     const yrKey = activeYearKey();
 
     if (mode === "h3") {
-      const m = data.summary.metro_diurnal[yrKey];
+      const dYrKey = demandYearKey(yrKey);
+      const m = data.summary.metro_diurnal[dYrKey];
       const m19 = data.summary.metro_diurnal["2019"];
       const m24 = data.summary.metro_diurnal["2024"];
 
       if (inspectorView === "earnings") {
         const maxV = Math.max(...m.se03_at_work, ...m.se02_at_work, ...m.se01_at_work) * 1.1;
         return {
-          title: `Greater Chicago — Workers At Work by Earnings (${yrKey})`,
+          title: `Greater Chicago — Workers At Work by Earnings (${dYrKey})`,
           subtitle: "LODES earnings tiers: SE03 (>$3,333/mo), SE02 ($1,251–$3,333/mo), SE01 (≤$1,250/mo)",
-          csvName: `chicago_metro_earnings_${yrKey}.csv`,
+          csvName: `chicago_metro_earnings_${dYrKey}.csv`,
           leftAxis: { label: "Workers At Work", max: maxV, fmt: (v) => fmtCompact(v) },
           rightAxis: null,
           series: [
@@ -673,17 +701,17 @@
 
       const maxV = Math.max(...m24.all_workers_at_home, ...m19.all_workers_at_home) * 1.06;
       const series = [
-        { key: "at_work", label: `At Work (${yrKey})`, axis: "left", color: "#34d399", values: m.at_work, fmt: fmtInt, fill: 0.12 },
-        { key: "in_transit", label: `In Transit (${yrKey})`, axis: "left", color: "#fb923c", values: m.in_transit_total, fmt: fmtInt, fill: 0.15 },
-        { key: "at_home", label: `At Home incl. WFH (${yrKey})`, axis: "left", color: "#38bdf8", values: m.all_workers_at_home, fmt: fmtInt, fill: 0.07 },
+        { key: "at_work", label: `At Work (${dYrKey})`, axis: "left", color: "#34d399", values: m.at_work, fmt: fmtInt, fill: 0.12 },
+        { key: "in_transit", label: `In Transit (${dYrKey})`, axis: "left", color: "#fb923c", values: m.in_transit_total, fmt: fmtInt, fill: 0.15 },
+        { key: "at_home", label: `At Home incl. WFH (${dYrKey})`, axis: "left", color: "#38bdf8", values: m.all_workers_at_home, fmt: fmtInt, fill: 0.07 },
       ];
-      if (yrKey === "2024") {
+      if (dYrKey === "2024") {
         series.push({ key: "at_work_19", label: "At Work (2019)", axis: "left", color: "#94a3b8", values: m19.at_work, fmt: fmtInt, dashed: true });
       }
       return {
-        title: `Greater Chicago Metro — 24h Workday States (${yrKey})`,
+        title: `Greater Chicago Metro — 24h Workday States (${dYrKey})`,
         subtitle: "144 ten-minute bins (LODES 8 + ACS B08301–B08303 + BLS ATUS FFT convolution)",
-        csvName: `chicago_metro_workday_${yrKey}.csv`,
+        csvName: `chicago_metro_workday_${dYrKey}.csv`,
         leftAxis: { label: "Workers", max: maxV, fmt: (v) => `${(v / 1e6).toFixed(1)}M` },
         rightAxis: null,
         series,
@@ -700,38 +728,54 @@
     if (mode === "regions") {
       const feat = data.regions.features.find((f) => f.properties.region_id === state.selectedRegionId) || data.regions.features[0];
       const p = feat.properties;
-      const dCur = p.diurnal[yrKey];
+      const dCur = p.diurnal[yrKey] || p.diurnal["2024"];
       const d19 = p.diurnal["2019"];
       const d24 = p.diurnal["2024"];
+      const d26 = p.diurnal["2026"];
 
       if (inspectorView === "speed_yoy") {
-        const allSpd = [...d24.speed_mph, ...d19.speed_mph].filter(Number.isFinite);
+        const allSpd = [...(d26?.speed_mph || []), ...d24.speed_mph, ...d19.speed_mph].filter(Number.isFinite);
         const maxSpd = Math.ceil(Math.max(30, ...allSpd) / 5) * 5;
+        const series = [];
+        if (d26) {
+          series.push({ key: "spd26", label: "2026* Jan–Apr Speed (mph)", axis: "left", color: "#34d399", values: d26.speed_mph, fmt: (v) => fmtNum(v, 1, " mph"), fill: 0.09 });
+        }
+        series.push(
+          { key: "spd24", label: "2024 Median Speed (mph)", axis: "left", color: "#38bdf8", values: d24.speed_mph, fmt: (v) => fmtNum(v, 1, " mph"), fill: d26 ? 0 : 0.1 },
+          { key: "spd19", label: "2019 Median Speed (mph)", axis: "left", color: "#fb923c", values: d19.speed_mph, fmt: (v) => fmtNum(v, 1, " mph"), dashed: true },
+        );
+        const columns = [];
+        if (d26) {
+          columns.push({ header: "2026* Speed (mph)", values: d26.speed_mph, fmt: (v) => fmtNum(v, 1) });
+        }
+        columns.push(
+          { header: "2024 Speed (mph)", values: d24.speed_mph, fmt: (v) => fmtNum(v, 1) },
+          { header: "2019 Speed (mph)", values: d19.speed_mph, fmt: (v) => fmtNum(v, 1) },
+        );
+        if (d26) {
+          columns.push({ header: "2026* Drop (%)", values: d26.drop_pct, fmt: (v) => fmtNum(v, 1, "%") });
+        }
+        columns.push(
+          { header: "2024 Drop (%)", values: d24.drop_pct, fmt: (v) => fmtNum(v, 1, "%") },
+          { header: "2019 Drop (%)", values: d19.drop_pct, fmt: (v) => fmtNum(v, 1, "%") },
+        );
+        const ff26Note = p.summary["2026"] ? `${p.summary["2026"].freeflow_mph} mph (2026*) · ` : "";
         return {
-          title: `Region #${p.region_id}: ${p.region} — 2024 vs. 2019 Arterial Speed`,
-          subtitle: `Free-flow baseline: ${p.summary["2024"]?.freeflow_mph} mph (2024) vs. ${p.summary["2019"]?.freeflow_mph} mph (2019)`,
-          csvName: `region_${p.region_id}_speed_2019_2024.csv`,
+          title: `Region #${p.region_id}: ${p.region} — Arterial Speed Comparison`,
+          subtitle: `Free-flow baseline: ${ff26Note}${p.summary["2024"]?.freeflow_mph} mph (2024) · ${p.summary["2019"]?.freeflow_mph} mph (2019)`,
+          csvName: `region_${p.region_id}_speed_comparison.csv`,
           leftAxis: { label: "Speed (mph)", max: maxSpd, fmt: (v) => `${Math.round(v)} mph` },
           rightAxis: null,
-          series: [
-            { key: "spd24", label: "2024 Median Speed (mph)", axis: "left", color: "#38bdf8", values: d24.speed_mph, fmt: (v) => fmtNum(v, 1, " mph"), fill: 0.1 },
-            { key: "spd19", label: "2019 Median Speed (mph)", axis: "left", color: "#fb923c", values: d19.speed_mph, fmt: (v) => fmtNum(v, 1, " mph"), dashed: true },
-          ],
-          columns: [
-            { header: "2024 Speed (mph)", values: d24.speed_mph, fmt: (v) => fmtNum(v, 1) },
-            { header: "2019 Speed (mph)", values: d19.speed_mph, fmt: (v) => fmtNum(v, 1) },
-            { header: "2024 Drop (%)", values: d24.drop_pct, fmt: (v) => fmtNum(v, 1, "%") },
-            { header: "2019 Drop (%)", values: d19.drop_pct, fmt: (v) => fmtNum(v, 1, "%") },
-            { header: "2024 Flux", values: d24.flux, fmt: fmtInt },
-          ],
+          series,
+          columns,
         };
       }
 
       const maxDrop = Math.max(35, ...dCur.drop_pct.filter(Number.isFinite)) * 1.12;
       const maxFlux = Math.max(100, ...dCur.flux.filter(Number.isFinite)) * 1.12;
       return {
-        title: `Region #${p.region_id}: ${p.region} — Speed Drop vs. Commuter Flux (${yrKey})`,
-        subtitle: `24h Pearson r = ${p.summary[yrKey]?.r_24h} · Optimal rush lag = ${p.summary[yrKey]?.best_lag_min >= 0 ? "+" : ""}${p.summary[yrKey]?.best_lag_min} min · Free-flow ${p.summary[yrKey]?.freeflow_mph} mph`,
+        title: `Region #${p.region_id}: ${p.region} — Speed Drop vs. Commuter Flux (${vintageLabel(yrKey)})`,
+        subtitle: `24h Pearson r = ${p.summary[yrKey]?.r_24h} · Optimal rush lag = ${p.summary[yrKey]?.best_lag_min >= 0 ? "+" : ""}${p.summary[yrKey]?.best_lag_min} min · Free-flow ${p.summary[yrKey]?.freeflow_mph} mph${yrKey === "2026" ? " · vs. 2024 LODES" : ""}`,
         csvName: `region_${p.region_id}_${yrKey}.csv`,
         leftAxis: { label: "Speed Drop (%)", max: maxDrop, fmt: (v) => `${Math.round(v)}%` },
         rightAxis: { label: "Commuter Flux", max: maxFlux, fmt: (v) => fmtCompact(v) },
@@ -759,33 +803,53 @@
     const nDiu19 = corr.directions[negD]?.diurnal?.["2019"];
     const pDiu24 = corr.directions[posD]?.diurnal?.["2024"];
     const nDiu24 = corr.directions[negD]?.diurnal?.["2024"];
+    const pDiu26 = corr.directions[posD]?.diurnal?.["2026"];
+    const nDiu26 = corr.directions[negD]?.diurnal?.["2026"];
 
     if (inspectorView === "dir_speed_yoy") {
       const allSpd = [
+        ...(pDiu26?.speed_mph || []),
+        ...(nDiu26?.speed_mph || []),
         ...(pDiu24?.speed_mph || []),
         ...(nDiu24?.speed_mph || []),
         ...(pDiu19?.speed_mph || []),
         ...(nDiu19?.speed_mph || []),
       ].filter(Number.isFinite);
       const maxSpd = Math.ceil(Math.max(30, ...allSpd) / 5) * 5;
+      const series = [];
+      if (pDiu26 && nDiu26) {
+        series.push(
+          { key: "p26", label: `${posD} 2026* (mph)`, axis: "left", color: "#34d399", values: pDiu26.speed_mph || [], fmt: (v) => fmtNum(v, 1, " mph") },
+          { key: "n26", label: `${negD} 2026* (mph)`, axis: "left", color: "#facc15", values: nDiu26.speed_mph || [], fmt: (v) => fmtNum(v, 1, " mph") },
+        );
+      }
+      series.push(
+        { key: "p24", label: `${posD} 2024 (mph)`, axis: "left", color: "#38bdf8", values: pDiu24?.speed_mph || [], fmt: (v) => fmtNum(v, 1, " mph") },
+        { key: "n24", label: `${negD} 2024 (mph)`, axis: "left", color: "#fb923c", values: nDiu24?.speed_mph || [], fmt: (v) => fmtNum(v, 1, " mph") },
+        { key: "p19", label: `${posD} 2019 (mph)`, axis: "left", color: "#38bdf8", values: pDiu19?.speed_mph || [], fmt: (v) => fmtNum(v, 1, " mph"), dashed: true },
+        { key: "n19", label: `${negD} 2019 (mph)`, axis: "left", color: "#fb923c", values: nDiu19?.speed_mph || [], fmt: (v) => fmtNum(v, 1, " mph"), dashed: true },
+      );
+      const columns = [];
+      if (pDiu26 && nDiu26) {
+        columns.push(
+          { header: `${posD} 2026* mph`, values: pDiu26.speed_mph || [], fmt: (v) => fmtNum(v, 1) },
+          { header: `${negD} 2026* mph`, values: nDiu26.speed_mph || [], fmt: (v) => fmtNum(v, 1) },
+        );
+      }
+      columns.push(
+        { header: `${posD} 2024 mph`, values: pDiu24?.speed_mph || [], fmt: (v) => fmtNum(v, 1) },
+        { header: `${posD} 2019 mph`, values: pDiu19?.speed_mph || [], fmt: (v) => fmtNum(v, 1) },
+        { header: `${negD} 2024 mph`, values: nDiu24?.speed_mph || [], fmt: (v) => fmtNum(v, 1) },
+        { header: `${negD} 2019 mph`, values: nDiu19?.speed_mph || [], fmt: (v) => fmtNum(v, 1) },
+      );
       return {
-        title: `${corr.street} — Directional Arterial Speed (2024 vs. 2019)`,
+        title: `${corr.street} — Directional Arterial Speed (2026* / 2024 / 2019)`,
         subtitle: `${posD} & ${negD} weighted corridor speeds across ${corr.n_segments} monitored segments (${corr.length_km} km)`,
         csvName: `corridor_${corr.street.toLowerCase().replace(/\s+/g, "_")}_speed_yoy.csv`,
         leftAxis: { label: "Speed (mph)", max: maxSpd, fmt: (v) => `${Math.round(v)} mph` },
         rightAxis: null,
-        series: [
-          { key: "p24", label: `${posD} 2024 (mph)`, axis: "left", color: "#38bdf8", values: pDiu24?.speed_mph || [], fmt: (v) => fmtNum(v, 1, " mph") },
-          { key: "n24", label: `${negD} 2024 (mph)`, axis: "left", color: "#fb923c", values: nDiu24?.speed_mph || [], fmt: (v) => fmtNum(v, 1, " mph") },
-          { key: "p19", label: `${posD} 2019 (mph)`, axis: "left", color: "#38bdf8", values: pDiu19?.speed_mph || [], fmt: (v) => fmtNum(v, 1, " mph"), dashed: true },
-          { key: "n19", label: `${negD} 2019 (mph)`, axis: "left", color: "#fb923c", values: nDiu19?.speed_mph || [], fmt: (v) => fmtNum(v, 1, " mph"), dashed: true },
-        ],
-        columns: [
-          { header: `${posD} 2024 mph`, values: pDiu24?.speed_mph || [], fmt: (v) => fmtNum(v, 1) },
-          { header: `${posD} 2019 mph`, values: pDiu19?.speed_mph || [], fmt: (v) => fmtNum(v, 1) },
-          { header: `${negD} 2024 mph`, values: nDiu24?.speed_mph || [], fmt: (v) => fmtNum(v, 1) },
-          { header: `${negD} 2019 mph`, values: nDiu19?.speed_mph || [], fmt: (v) => fmtNum(v, 1) },
-        ],
+        series,
+        columns,
       };
     }
 
@@ -794,8 +858,8 @@
     const maxDrop = Math.max(30, ...allDrops) * 1.12;
     const maxFlux = Math.max(100, ...allFlux) * 1.12;
     return {
-      title: `${corr.street}: ${posD} vs. ${negD} — Speed Drop & Directional Flux (${yrKey})`,
-      subtitle: `Solid = Empirical Speed Drop % (left) · Dashed = Modeled Directional Commuter Flux (right) · ${corr.asymmetry?.[yrKey]?.reversal_sign_match ? "AM↔PM Reversal Aligned" : "Balanced Corridor"}`,
+      title: `${corr.street}: ${posD} vs. ${negD} — Speed Drop & Directional Flux (${vintageLabel(yrKey)})`,
+      subtitle: `Solid = Empirical Speed Drop % (left) · Dashed = Modeled Directional Commuter Flux (right) · ${corr.asymmetry?.[yrKey]?.reversal_sign_match ? "AM↔PM Reversal Aligned" : "Balanced Corridor"}${yrKey === "2026" ? " · Jan–Apr 2026 vs 2024 LODES" : ""}`,
       csvName: `corridor_${corr.street.toLowerCase().replace(/\s+/g, "_")}_${yrKey}.csv`,
       leftAxis: { label: "Speed Drop (%)", max: maxDrop, fmt: (v) => `${Math.round(v)}%` },
       rightAxis: { label: "Directional Flux", max: maxFlux, fmt: (v) => fmtCompact(v) },
@@ -996,10 +1060,10 @@
 
     document.getElementById("chart-title").textContent =
       state.mode === "h3"
-        ? `Metro 24h States (${activeYearKey()})`
+        ? `Metro 24h States (${demandYearKey()})`
         : state.mode === "regions"
           ? `${(data.regions.features.find((f) => f.properties.region_id === state.selectedRegionId) || data.regions.features[0]).properties.region}`
-          : `${state.selectedCorridor} (${activeYearKey()})`;
+          : `${state.selectedCorridor} (${vintageLabel(activeYearKey())})`;
     document.getElementById("chart-subtitle").textContent = "Click chart or ⤢ to inspect 144-bin data";
     document.getElementById("chart-legend").innerHTML = renderLegendHTML(spec.series);
 
