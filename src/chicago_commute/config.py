@@ -101,6 +101,38 @@ CHICAGO_DATASETS: dict[str, str] = {
     "community_areas": "igwz-8jzy",
 }
 
+# Top 11 major Chicago arterial corridors for segment-level directional analysis (T-013)
+# Covers N-S grid arterials, E-W grid arterials, lakefront, downtown spine, and NW diagonal radial (~574 segments)
+TOP_ARTERIAL_CORRIDORS: tuple[str, ...] = (
+    "Western",
+    "Ashland",
+    "Cicero",
+    "Halsted",
+    "Pulaski",
+    "Lake Shore Dr",
+    "Roosevelt",
+    "North",
+    "Irving Park",
+    "Milwaukee",
+    "Michigan",
+)
+
+# 3 seasonally matched non-holiday Mon-Fri workweeks per year (Jul, Sep, Oct = 15 clean weekdays/year)
+# Matched across both sxs8-h27x (2019) and 4g9f-3jbs (2024, which begins mid-2024 after the Apr-May outage),
+# ensuring apples-to-apples 2019 vs 2024 comparison with ~750k valid segment observations per year.
+SEGMENT_SAMPLE_WEEKS: dict[int, tuple[tuple[str, str], ...]] = {
+    2019: (
+        ("2019-07-15", "2019-07-20"),
+        ("2019-09-16", "2019-09-21"),
+        ("2019-10-07", "2019-10-12"),
+    ),
+    2024: (
+        ("2024-07-15", "2024-07-20"),
+        ("2024-09-16", "2024-09-21"),
+        ("2024-10-07", "2024-10-12"),
+    ),
+}
+
 
 def ensure_data_dirs() -> None:
     """Create standard raw/interim/processed data directories if missing."""
