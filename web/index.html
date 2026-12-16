@@ -1,0 +1,307 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Chicago Commute &amp; Arterial Traffic Explorer</title>
+  <link rel="stylesheet" href="https://unpkg.com/maplibre-gl@4.7.1/dist/maplibre-gl.css" />
+  <link rel="stylesheet" href="./styles.css" />
+  <script src="https://unpkg.com/maplibre-gl@4.7.1/dist/maplibre-gl.js"></script>
+  <script src="https://unpkg.com/deck.gl@8.9.36/dist.min.js"></script>
+</head>
+<body>
+  <div id="map"></div>
+
+  <!-- Loading Overlay -->
+  <div id="loading-overlay" class="loading-overlay">
+    <div class="loading-card">
+      <div class="spinner"></div>
+      <div class="loading-title">Loading Chicago Commute &amp; Traffic Data</div>
+      <div id="loading-status" class="loading-status">Fetching summary, H3 grids, regions, and corridors…</div>
+    </div>
+  </div>
+
+  <!-- Left Control Panel (Compact & Clean) -->
+  <aside class="panel panel-left">
+    <div class="panel-header">
+      <div>
+        <h1>Chicago Commute</h1>
+        <p class="subtitle">24h LODES &times; Arterial Traffic</p>
+      </div>
+      <div class="header-actions">
+        <button id="btn-help" class="chip-btn chip-accent" title="Analysis guide &amp; documentation (?)">? Guide</button>
+        <button id="btn-toggle-3d" class="chip-btn active" title="Toggle 2D / 3D pitch">3D</button>
+      </div>
+    </div>
+
+    <div class="section">
+      <label class="section-label">Layer</label>
+      <div class="segmented" id="mode-tabs">
+        <button class="seg-btn active" data-mode="h3">H3 Pulse</button>
+        <button class="seg-btn" data-mode="regions">Regions</button>
+        <button class="seg-btn" data-mode="corridors">Corridors</button>
+      </div>
+    </div>
+
+    <div class="section">
+      <label class="section-label">Vintage</label>
+      <div class="segmented" id="year-tabs">
+        <button class="seg-btn active" data-year="2024">2024</button>
+        <button class="seg-btn" data-year="2019">2019</button>
+        <button class="seg-btn" data-year="diff">19&rarr;24</button>
+      </div>
+    </div>
+
+    <div class="section" id="metric-section">
+      <label class="section-label" for="metric-select">Metric</label>
+      <select id="metric-select" class="select-input"></select>
+    </div>
+
+    <div class="section" id="corridor-filter-section" style="display: none;">
+      <label class="section-label" for="corridor-select">Selected Corridor</label>
+      <select id="corridor-select" class="select-input"></select>
+    </div>
+
+    <div class="section" id="region-filter-section" style="display: none;">
+      <label class="section-label" for="region-select">Selected Region</label>
+      <select id="region-select" class="select-input"></select>
+    </div>
+
+    <div class="section">
+      <label class="section-label">Camera</label>
+      <div class="preset-row">
+        <button class="chip-btn" data-view="city">City</button>
+        <button class="chip-btn" data-view="loop">Loop</button>
+        <button class="chip-btn" data-view="metro">Metro</button>
+      </div>
+    </div>
+
+    <div class="legend-box">
+      <div class="legend-header">
+        <span id="legend-title">Workers At Work</span>
+        <span id="legend-unit" class="muted">per hex</span>
+      </div>
+      <div id="legend-bar" class="legend-bar"></div>
+      <div id="legend-ticks" class="legend-ticks"></div>
+    </div>
+  </aside>
+
+  <!-- Floating Restore Pill (shown when right panel is collapsed) -->
+  <button id="btn-restore-right" class="restore-pill" style="display: none;" title="Show analytics drawer">
+    Analytics &amp; Chart &#9666;
+  </button>
+
+  <!-- Right Analytics & Sparkline Panel (Collapsible) -->
+  <aside class="panel panel-right" id="panel-right">
+    <div class="drawer-top">
+      <span id="drawer-heading" class="drawer-heading">Metro Summary</span>
+      <div class="header-actions">
+        <button id="btn-expand-top" class="chip-btn chip-accent" title="Expand time-series plot &amp; data table (E)">&#x2922; Inspect</button>
+        <button id="btn-collapse-right" class="icon-btn" title="Hide panel">&times;</button>
+      </div>
+    </div>
+
+    <div class="kpi-grid" id="kpi-grid"></div>
+
+    <div class="chart-card">
+      <div class="chart-header">
+        <div>
+          <div id="chart-title" class="chart-title">Metro 24-Hour Workday</div>
+          <div id="chart-subtitle" class="chart-subtitle">Click chart to expand &amp; inspect data</div>
+        </div>
+        <button id="btn-expand-chart" class="chip-btn" title="Expand plot &amp; inspect 144-bin data (E)">&#x2922;</button>
+      </div>
+      <canvas id="diurnal-canvas" class="mini-canvas" width="320" height="175"></canvas>
+      <div id="chart-legend" class="chart-legend"></div>
+    </div>
+
+    <div class="detail-card" id="detail-card">
+      <div class="detail-title" id="detail-title">Key Findings</div>
+      <div class="detail-body" id="detail-body"></div>
+    </div>
+  </aside>
+
+  <!-- Bottom Floating Time Scrubber -->
+  <footer class="scrubber-bar">
+    <div class="scrubber-controls">
+      <button id="btn-play" class="play-btn" title="Play / Pause (Space)">&#9654;</button>
+      <button id="btn-speed" class="chip-btn" title="Animation speed">2&times;</button>
+      <div class="clock-block">
+        <div id="clock-display" class="clock-display">08:00</div>
+        <div id="clock-period" class="clock-period">AM Rush</div>
+      </div>
+    </div>
+
+    <div class="slider-wrap">
+      <input id="time-slider" type="range" min="0" max="143" step="1" value="48" />
+      <div class="slider-ticks">
+        <span>00:00</span>
+        <span>04:00</span>
+        <span>08:00</span>
+        <span>12:00</span>
+        <span>16:00</span>
+        <span>20:00</span>
+        <span>23:50</span>
+      </div>
+    </div>
+
+    <div class="jump-pills">
+      <button class="chip-btn" data-bin="12">02:00</button>
+      <button class="chip-btn" data-bin="48">AM 08:00</button>
+      <button class="chip-btn" data-bin="72">Noon</button>
+      <button class="chip-btn" data-bin="103">PM 17:10</button>
+    </div>
+  </footer>
+
+  <!-- Expanded Plot & 144-Bin Data Inspector Modal -->
+  <div id="chart-modal" class="modal-backdrop" style="display: none;" role="dialog" aria-modal="true" aria-labelledby="inspector-title">
+    <div class="modal-sheet modal-wide">
+      <div class="modal-header">
+        <div>
+          <h2 id="inspector-title">24-Hour Time-Series Inspector</h2>
+          <p id="inspector-subtitle" class="modal-sub">Hover over the chart to inspect exact 10-minute values; click any point or row to sync the map.</p>
+        </div>
+        <div class="modal-header-controls">
+          <select id="inspector-entity-select" class="select-input select-compact" style="display: none;"></select>
+          <div class="segmented segmented-compact" id="inspector-year-tabs">
+            <button class="seg-btn active" data-iyr="2024">2024</button>
+            <button class="seg-btn" data-iyr="2019">2019</button>
+          </div>
+          <button id="btn-download-csv" class="chip-btn chip-accent" title="Export 144-bin data as CSV">&#8681; CSV</button>
+          <button id="btn-close-chart-modal" class="icon-btn" title="Close (Esc)">&times;</button>
+        </div>
+      </div>
+
+      <div class="inspector-toolbar">
+        <div class="pill-group" id="inspector-chart-views"></div>
+        <div id="inspector-hover-readout" class="hover-readout">Move cursor across chart to inspect exact 10-min values</div>
+      </div>
+
+      <div class="expanded-chart-wrap">
+        <canvas id="expanded-canvas" width="960" height="330"></canvas>
+        <div id="expanded-legend" class="chart-legend expanded-legend"></div>
+      </div>
+
+      <div class="table-section">
+        <div class="table-toolbar">
+          <div class="pill-group" id="table-window-filters">
+            <button class="chip-btn active" data-win="all">All 24h (144)</button>
+            <button class="chip-btn" data-win="am">AM Rush (07–09)</button>
+            <button class="chip-btn" data-win="mid">Midday (10–14)</button>
+            <button class="chip-btn" data-win="pm">PM Rush (16–18)</button>
+            <button class="chip-btn" data-win="night">Overnight (00–05)</button>
+          </div>
+          <span id="table-summary-note" class="muted">Click any row to seek map time</span>
+        </div>
+        <div class="table-scroll">
+          <table class="data-table" id="inspector-table">
+            <thead id="inspector-thead"></thead>
+            <tbody id="inspector-tbody"></tbody>
+          </table>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Help & Documentation Modal -->
+  <div id="help-modal" class="modal-backdrop" style="display: none;" role="dialog" aria-modal="true" aria-labelledby="help-modal-title">
+    <div class="modal-sheet modal-doc">
+      <div class="modal-header">
+        <div>
+          <h2 id="help-modal-title">Analysis Guide &amp; Documentation</h2>
+          <p class="modal-sub">Chicago Commute &amp; Arterial Traffic Explorer (2019 vs. 2024)</p>
+        </div>
+        <button id="btn-close-help" class="icon-btn" title="Close (Esc)">&times;</button>
+      </div>
+
+      <div class="doc-tabs" id="doc-tabs">
+        <button class="doc-tab active" data-doctab="overview">Methodology &amp; Findings</button>
+        <button class="doc-tab" data-doctab="features">Layers &amp; Controls</button>
+        <button class="doc-tab" data-doctab="sources">Data Sources &amp; Caveats</button>
+      </div>
+
+      <div class="doc-body">
+        <section class="doc-pane active" data-pane="overview">
+          <h3>What This Project Models</h3>
+          <p>
+            This interactive explorer combines federal origin–destination job records with empirical City of Chicago arterial traffic speeds to track how <strong>~3.7–4.2 million commuters</strong> pulse through Greater Chicago across all <strong>144 ten-minute bins</strong> of a typical weekday—and how post-COVID remote work reshaped both commuting and congestion between <strong>2019</strong> and <strong>2024</strong>.
+          </p>
+
+          <div class="doc-grid">
+            <div class="doc-card">
+              <h4>1. 24-Hour Workday FFT Model</h4>
+              <p>
+                Census LODES 8 provides static home-block &rarr; work-block counts with no timestamps. For each of Chicago's ~2,510 metro Census tracts, we convolve ACS departure time (<code>B08302</code>), one-way travel time (<code>B08303</code>), and BLS ATUS weekday shift durations (mean 7.75h) at <strong>1-minute resolution via circular FFT</strong> to compute exact probabilities of being <em>At Home</em>, <em>In Transit</em>, or <em>At Work</em>.
+              </p>
+            </div>
+            <div class="doc-card">
+              <h4>2. WFH &amp; Artifact Cleaning</h4>
+              <p>
+                One-way commutes &gt;120 km (remote payroll/clerical artifacts) are filtered, HQ concentration blocks (&ge;5,000 jobs) are audited, and physical commuter counts are scaled by home-tract ACS <code>B08301</code> work-from-home rates (<strong>5.0% in 2019 &rarr; 17.1% in 2024</strong>; CBD physical commuters fell <strong>-15.1%</strong> vs. suburbs <strong>-11.3%</strong>).
+              </p>
+            </div>
+            <div class="doc-card">
+              <h4>3. Relative Arterial Speed Drop</h4>
+              <p>
+                Chicago Traffic Tracker speeds come from CTA bus GPS traces, so raw mph varies by bus-stop spacing. Each region and segment is normalized against its own <strong>overnight free-flow baseline</strong> (01:00–04:00 median speed) to measure <strong>% speed drop</strong>. Across 29 regions, citywide commuter flux correlates at <strong>Spearman &rho; = 0.85</strong> with a <strong>+30 min rush-hour lag</strong>.
+              </p>
+            </div>
+            <div class="doc-card">
+              <h4>4. Directional Corridors (T-013)</h4>
+              <p>
+                Across <strong>11 major arterial corridors</strong> (530 bidirectional segments), LODES OD trips are slab-clipped (&plusmn;2 km lateral buffer, &le;35&deg; alignment) onto their AM travel direction and opposite PM return direction. <strong>10 of 11 corridors</strong> match the exact empirical AM&harr;PM directional congestion reversal (<strong>r = 0.711</strong> in 2024; Lake Shore Dr NB reaches <strong>r = 0.901</strong>).
+              </p>
+            </div>
+          </div>
+        </section>
+
+        <section class="doc-pane" data-pane="features">
+          <h3>Map Layers</h3>
+          <ul class="doc-list">
+            <li><strong>H3 Pulse:</strong> 3D extruded Resolution-7 hexagons across Greater Chicago (~3,170 active cells). Switch between <em>Workers At Work</em>, <em>Net Commuter Delta (Day &minus; Night)</em>, and <em>Active Transit Wave</em>, or toggle <code>19&rarr;24</code> to view red/green post-COVID workplace shifts.</li>
+            <li><strong>Regions (29 Chicago Traffic Regions):</strong> Choropleth &amp; 3D extrusion of arterial speed drop %, commuter flux density, or median speed. <strong>Click any region</strong> on the map to inspect its 24h flux-vs-speed overlay.</li>
+            <li><strong>Corridors (11 Major Arterials):</strong> 530 directional segments rendered side-by-side by travel direction (<code>NB/SB</code>, <code>EB/WB</code>, <code>NW/SE</code>), colored by live speed drop % and width-scaled by directional commuter demand. <strong>Click any corridor</strong> to compare both directions.</li>
+          </ul>
+
+          <h3>Expanded Time-Series Inspector</h3>
+          <p>
+            Click <strong>&#x2922; Inspect</strong> (or click directly on the right-hand chart, or press <kbd>E</kbd>) to open the full-width chart &amp; 144-bin data table. Hover to read exact values at any 10-minute bin, click any point or table row to jump the map to that time, switch comparison views (e.g., 2024 vs. 2019 mph or earnings tiers), and export the table via <strong>&#8681; CSV</strong>.
+          </p>
+
+          <h3>Keyboard Shortcuts</h3>
+          <div class="shortcut-grid">
+            <div><kbd>Space</kbd> Play / Pause 24h animation</div>
+            <div><kbd>&larr;</kbd> / <kbd>&rarr;</kbd> Step &minus;10 / +10 minutes</div>
+            <div><kbd>1</kbd> <kbd>2</kbd> <kbd>3</kbd> Switch H3 / Regions / Corridors</div>
+            <div><kbd>E</kbd> Expand chart &amp; data inspector</div>
+            <div><kbd>?</kbd> Open / close this guide</div>
+            <div><kbd>Esc</kbd> Close open modal</div>
+          </div>
+        </section>
+
+        <section class="doc-pane" data-pane="sources">
+          <h3>Public Datasets</h3>
+          <ul class="doc-list">
+            <li><strong>Census LEHD LODES 8 (2019 &amp; 2024):</strong> Tri-state <code>IL</code>, <code>IN</code>, <code>WI</code> main + aux block-level OD tables &amp; crosswalks (4.87M metro OD pairs in 2024).</li>
+            <li><strong>Census ACS 5-Year Summary Files (2015–2019 &amp; 2020–2024):</strong> Tract &amp; county tables <code>B08301</code> (mode &amp; WFH), <code>B08302</code> (departure time), and <code>B08303</code> (travel time).</li>
+            <li><strong>BLS ATUS:</strong> Weekday full-time / part-time work-shift duration mixture (79% FT &mu;=8.6h, 21% PT &mu;=4.5h).</li>
+            <li><strong>City of Chicago Traffic Tracker (Data Portal):</strong> Regional archive <code>kf7e-cur8</code> + boundaries <code>t2qc-9pjd</code>; Segment archives <code>sxs8-h27x</code> (2019) &amp; <code>4g9f-3jbs</code> (2024) + segment endpoints <code>n4j6-wkkf</code>.</li>
+          </ul>
+
+          <h3>Known Caveats</h3>
+          <ul class="doc-list">
+            <li><strong>Arterials only:</strong> Traffic Tracker covers ~300 miles of major arterial streets and excludes expressways (I-90/94, I-290, I-55), though expressway construction (e.g., 2024 Kennedy project) can spill congestion onto Lake Shore Dr and Milwaukee Ave.</li>
+            <li><strong>CTA bus GPS probes:</strong> Raw speeds include bus stop dwell time; use <em>Speed Drop %</em> rather than raw mph when comparing corridors.</li>
+            <li><strong>2024 feed outage &amp; seasonal matching:</strong> The regional feed had an outage in Apr–May 2024, and the 2024 segment archive begins mid-2024. Corridor metrics use 3 seasonally matched clean workweeks (Jul, Sep, Oct = 15 weekdays / ~750k observations per year) for apples-to-apples 2019 vs. 2024 comparisons.</li>
+          </ul>
+        </section>
+      </div>
+    </div>
+  </div>
+
+  <!-- Floating Hover Tooltip -->
+  <div id="tooltip" class="tooltip" style="display: none;"></div>
+
+  <script src="./app.js"></script>
+</body>
+</html>

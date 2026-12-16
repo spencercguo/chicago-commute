@@ -19,9 +19,11 @@ __marimo__/
 data/raw/*
 data/interim/*
 data/processed/*
+web/data/*
 !data/raw/.gitkeep
 !data/interim/.gitkeep
 !data/processed/.gitkeep
+!web/data/.gitkeep
 *.duckdb
 *.duckdb.wal
 *.parquet

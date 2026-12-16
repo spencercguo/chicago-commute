@@ -2,11 +2,15 @@
 
 from __future__ import annotations
 
+import json
+
 import numpy as np
 import pandas as pd
 import pytest
 
-from chicago_commute.config import DATA_PROCESSED, N_TIME_BINS
+from chicago_commute.config import DATA_PROCESSED, N_TIME_BINS, TOP_ARTERIAL_CORRIDORS
+from chicago_commute.export_web import WEB_DATA_DIR, WEB_DIR
+from chicago_commute.model.corridors import CorridorAxis, clip_od_to_corridor
 from chicago_commute.model.workday import (
     B08302_BINS,
     B08303_BINS,
@@ -102,3 +106,105 @@ def test_multiyear_diff_outputs() -> None:
     ddf = pd.read_parquet(demo_diff)
     assert len(rdf) == 29
     assert len(ddf) == 30  # 3 work zones x 10 demographic slices
+
+
+def test_corridor_slab_clipping_geometry() -> None:
+    """Verify directional corridor slab clipping accepts parallel in-strip trips and rejects perpendicular/outside ones."""
+    # North-South corridor along x=0, y in [-5, +5], half-width 2.0 km
+    axis = CorridorAxis(
+        street="TestAve",
+        pos_dir="NB",
+        neg_dir="SB",
+        cx=0.0,
+        cy=0.0,
+        ux=0.0,
+        uy=1.0,
+        s_min=-5.0,
+        s_max=5.0,
+        length_km=10.0,
+        half_width_km=2.0,
+        n_segments=20,
+    )
+    # Trip 0: NB parallel inside corridor (x=0.5, y=-4 -> y=+4) -> ACCEPT, pos=True, overlap=8 km
+    # Trip 1: SB parallel inside corridor (x=-1.0, y=+3 -> y=-3) -> ACCEPT, pos=False, overlap=6 km
+    # Trip 2: EW perpendicular crossing corridor (x=-4 -> x=+4, y=0) -> REJECT (angle)
+    # Trip 3: NB parallel outside lateral strip (x=4.0, y=-4 -> y=+4) -> REJECT (lateral distance)
+    # Trip 4: NB too short (x=0, y=0 -> y=0.5) -> REJECT (min trip length)
+    hx = np.array([0.5, -1.0, -4.0, 4.0, 0.0])
+    hy = np.array([-4.0, 3.0, 0.0, -4.0, 0.0])
+    wx = np.array([0.5, -1.0, 4.0, 4.0, 0.0])
+    wy = np.array([4.0, -3.0, 0.0, 4.0, 0.5])
+
+    mask, is_pos, ov_lo, ov_hi, ov_km = clip_od_to_corridor(hx, hy, wx, wy, axis)
+    assert mask.tolist() == [True, True, False, False, False]
+    assert bool(is_pos[0]) is True
+    assert bool(is_pos[1]) is False
+    assert np.isclose(ov_km[0], 8.0)
+    assert np.isclose(ov_km[1], 6.0)
+    assert np.isclose(ov_lo[0], -4.0) and np.isclose(ov_hi[0], 4.0)
+
+
+@pytest.mark.parametrize("year", [2019, 2024])
+def test_corridor_analysis_outputs(year: int) -> None:
+    sum_path = DATA_PROCESSED / f"corridor_correlation_summary_{year}.parquet"
+    asym_path = DATA_PROCESSED / f"corridor_directional_asymmetry_{year}.parquet"
+    seg_path = DATA_PROCESSED / f"segment_corridor_summary_{year}.parquet"
+    if not (sum_path.exists() and asym_path.exists() and seg_path.exists()):
+        pytest.skip(f"Corridor outputs for {year} not built yet")
+
+    sdf = pd.read_parquet(sum_path)
+    adf = pd.read_parquet(asym_path)
+    segdf = pd.read_parquet(seg_path)
+
+    assert len(adf) == len(TOP_ARTERIAL_CORRIDORS)
+    assert len(sdf) == 2 * len(TOP_ARTERIAL_CORRIDORS)
+    assert len(segdf) >= 500
+    assert (sdf["corridor_freeflow_mph"] > 15.0).all()
+    assert (sdf["pm_speed_drop_pct"] >= 0.0).all()
+    # Empirical validation: majority of corridors match AM<->PM directional congestion reversal
+    assert int(adf["reversal_sign_match"].sum()) >= 8
+
+
+def test_corridor_diff_output() -> None:
+    diff_path = DATA_PROCESSED / "diff_corridors_2019_2024.parquet"
+    if not diff_path.exists():
+        pytest.skip("Corridor diff not built yet")
+    df = pd.read_parquet(diff_path)
+    assert len(df) == 2 * len(TOP_ARTERIAL_CORRIDORS)
+    assert df["pm_flux_pct_change"].mean() < 0.0  # Post-COVID physical commute decline
+
+
+def test_web_explorer_assets_and_contracts() -> None:
+    for fname in ("index.html", "styles.css", "app.js"):
+        assert (WEB_DIR / fname).exists(), f"Missing web/{fname}"
+
+    html = (WEB_DIR / "index.html").read_text(encoding="utf-8")
+    for required_id in ("help-modal", "chart-modal", "expanded-canvas", "inspector-table", "btn-download-csv"):
+        assert f'id="{required_id}"' in html, f"Missing #{required_id} in web/index.html"
+
+    summary_path = WEB_DATA_DIR / "summary.json"
+    h3_meta_path = WEB_DATA_DIR / "h3_cells.json"
+    regions_path = WEB_DATA_DIR / "regions.json"
+    corridors_path = WEB_DATA_DIR / "corridors.json"
+    if not summary_path.exists():
+        pytest.skip("web/data/ not exported yet")
+
+    summary = json.loads(summary_path.read_text(encoding="utf-8"))
+    assert summary["n_bins"] == N_TIME_BINS
+    assert set(summary["years"]) == {2019, 2024}
+
+    h3_meta = json.loads(h3_meta_path.read_text(encoding="utf-8"))
+    n_cells = h3_meta["n_cells"]
+    assert n_cells > 2_000
+    assert len(h3_meta["polygons"]) == n_cells
+    for yr in (2019, 2024):
+        bin_path = WEB_DATA_DIR / f"h3_{yr}.bin"
+        assert bin_path.exists()
+        assert bin_path.stat().st_size == 3 * N_TIME_BINS * n_cells * 4
+
+    regions = json.loads(regions_path.read_text(encoding="utf-8"))
+    assert len(regions["features"]) == 29
+
+    corridors = json.loads(corridors_path.read_text(encoding="utf-8"))
+    assert len(corridors["corridors"]) == len(TOP_ARTERIAL_CORRIDORS)
+    assert len(corridors["segments"]) >= 500
