@@ -26,24 +26,12 @@
     ],
   };
 
-  const INSPECTOR_VIEWS = {
-    h3: [
-      { id: "states", label: "Workday States (2024 vs 2019)" },
-      { id: "earnings", label: "Earnings Tiers (SE01–SE03)" },
-    ],
-    regions: [
-      { id: "drop_flux", label: "Speed Drop % vs. Commuter Flux" },
-      { id: "speed_yoy", label: "2026* vs. 2024 vs. 2019 Speed (mph)" },
-    ],
-    corridors: [
-      { id: "dir_drop_flux", label: "Directional Speed Drop % & Flux" },
-      { id: "dir_speed_yoy", label: "Directional Speed mph (2026* / 2024 / 2019)" },
-    ],
-  };
+  const MOBILE_BREAKPOINT = 980;
+  const isMobileViewport = () => window.innerWidth <= MOBILE_BREAKPOINT;
 
   const state = {
     mode: "h3",          // 'h3' | 'regions' | 'corridors'
-    year: "2024",        // '2024' | '2019' | 'diff'
+    year: "2024",        // '2026' | '2024' | '2019' | 'diff'
     metric: "at_work",
     timeBin: 48,         // 08:00 AM
     is3D: true,
@@ -51,11 +39,8 @@
     speedMult: 2,
     selectedRegionId: 13,        // Chicago Loop
     selectedCorridor: "Western", // Default corridor
-    rightCollapsed: false,
-    inspectorOpen: false,
-    inspectorView: "states",
-    inspectorWindow: "all",
-    hoverBin: null,
+    leftCollapsed: isMobileViewport(),
+    rightCollapsed: isMobileViewport(),
     helpOpen: false,
     lastFrameMs: 0,
     frameAcc: 0,
@@ -72,7 +57,6 @@
 
   let map = null;
   let overlay = null;
-  let lastInspectorSpec = null;
 
   // ---------- Color Scales ----------
   function lerp(a, b, t) {
@@ -393,7 +377,8 @@
   // ---------- Hover Tooltip ----------
   function handleHover(info) {
     const el = document.getElementById("tooltip");
-    if (!info || !info.object || state.inspectorOpen || state.helpOpen) {
+    const mobilePanelOpen = isMobileViewport() && (!state.leftCollapsed || !state.rightCollapsed);
+    if (!info || !info.object || state.helpOpen || mobilePanelOpen) {
       el.style.display = "none";
       return;
     }
@@ -666,9 +651,9 @@
     }
   }
 
-  // ---------- Unified Chart Spec Builder (powers BOTH mini chart & expanded inspector!) ----------
-  function buildInspectorSpec() {
-    const { mode, inspectorView } = state;
+  // ---------- Diurnal Chart Spec Builder ----------
+  function buildChartSpec() {
+    const { mode } = state;
     const yrKey = activeYearKey();
 
     if (mode === "h3") {
@@ -677,51 +662,19 @@
       const m19 = data.summary.metro_diurnal["2019"];
       const m24 = data.summary.metro_diurnal["2024"];
 
-      if (inspectorView === "earnings") {
-        const maxV = Math.max(...m.se03_at_work, ...m.se02_at_work, ...m.se01_at_work) * 1.1;
-        return {
-          title: `Greater Chicago — Workers At Work by Earnings (${dYrKey})`,
-          subtitle: "LODES earnings tiers: SE03 (>$3,333/mo), SE02 ($1,251–$3,333/mo), SE01 (≤$1,250/mo)",
-          csvName: `chicago_metro_earnings_${dYrKey}.csv`,
-          leftAxis: { label: "Workers At Work", max: maxV, fmt: (v) => fmtCompact(v) },
-          rightAxis: null,
-          series: [
-            { key: "se03", label: "SE03 (>$3,333/mo)", axis: "left", color: "#34d399", values: m.se03_at_work, fmt: fmtInt, fill: 0.12 },
-            { key: "se02", label: "SE02 ($1.25k–$3.33k)", axis: "left", color: "#38bdf8", values: m.se02_at_work, fmt: fmtInt, fill: 0.08 },
-            { key: "se01", label: "SE01 (≤$1,250/mo)", axis: "left", color: "#fb923c", values: m.se01_at_work, fmt: fmtInt, fill: 0.08 },
-          ],
-          columns: [
-            { header: "SE03 At Work", values: m.se03_at_work, fmt: fmtInt },
-            { header: "SE02 At Work", values: m.se02_at_work, fmt: fmtInt },
-            { header: "SE01 At Work", values: m.se01_at_work, fmt: fmtInt },
-            { header: "Total At Work", values: m.at_work, fmt: fmtInt },
-          ],
-        };
-      }
-
       const maxV = Math.max(...m24.all_workers_at_home, ...m19.all_workers_at_home) * 1.06;
       const series = [
-        { key: "at_work", label: `At Work (${dYrKey})`, axis: "left", color: "#34d399", values: m.at_work, fmt: fmtInt, fill: 0.12 },
-        { key: "in_transit", label: `In Transit (${dYrKey})`, axis: "left", color: "#fb923c", values: m.in_transit_total, fmt: fmtInt, fill: 0.15 },
-        { key: "at_home", label: `At Home incl. WFH (${dYrKey})`, axis: "left", color: "#38bdf8", values: m.all_workers_at_home, fmt: fmtInt, fill: 0.07 },
+        { key: "at_work", label: `At Work (${dYrKey})`, axis: "left", color: "#34d399", values: m.at_work, fill: 0.12 },
+        { key: "in_transit", label: `In Transit (${dYrKey})`, axis: "left", color: "#fb923c", values: m.in_transit_total, fill: 0.15 },
+        { key: "at_home", label: `At Home incl. WFH (${dYrKey})`, axis: "left", color: "#38bdf8", values: m.all_workers_at_home, fill: 0.07 },
       ];
       if (dYrKey === "2024") {
-        series.push({ key: "at_work_19", label: "At Work (2019)", axis: "left", color: "#94a3b8", values: m19.at_work, fmt: fmtInt, dashed: true });
+        series.push({ key: "at_work_19", label: "At Work (2019)", axis: "left", color: "#94a3b8", values: m19.at_work, dashed: true });
       }
       return {
-        title: `Greater Chicago Metro — 24h Workday States (${dYrKey})`,
-        subtitle: "144 ten-minute bins (LODES 8 + ACS B08301–B08303 + BLS ATUS FFT convolution)",
-        csvName: `chicago_metro_workday_${dYrKey}.csv`,
-        leftAxis: { label: "Workers", max: maxV, fmt: (v) => `${(v / 1e6).toFixed(1)}M` },
+        leftAxis: { max: maxV, fmt: (v) => `${(v / 1e6).toFixed(1)}M` },
         rightAxis: null,
         series,
-        columns: [
-          { header: "At Work", values: m.at_work, fmt: fmtInt },
-          { header: "In Transit (AM)", values: m.in_transit_to_work, fmt: fmtInt },
-          { header: "In Transit (PM)", values: m.in_transit_to_home, fmt: fmtInt },
-          { header: "At Home (incl. WFH)", values: m.all_workers_at_home, fmt: fmtInt },
-          { header: "2019 At Work", values: m19.at_work, fmt: fmtInt },
-        ],
       };
     }
 
@@ -729,66 +682,14 @@
       const feat = data.regions.features.find((f) => f.properties.region_id === state.selectedRegionId) || data.regions.features[0];
       const p = feat.properties;
       const dCur = p.diurnal[yrKey] || p.diurnal["2024"];
-      const d19 = p.diurnal["2019"];
-      const d24 = p.diurnal["2024"];
-      const d26 = p.diurnal["2026"];
-
-      if (inspectorView === "speed_yoy") {
-        const allSpd = [...(d26?.speed_mph || []), ...d24.speed_mph, ...d19.speed_mph].filter(Number.isFinite);
-        const maxSpd = Math.ceil(Math.max(30, ...allSpd) / 5) * 5;
-        const series = [];
-        if (d26) {
-          series.push({ key: "spd26", label: "2026* Jan–Apr Speed (mph)", axis: "left", color: "#34d399", values: d26.speed_mph, fmt: (v) => fmtNum(v, 1, " mph"), fill: 0.09 });
-        }
-        series.push(
-          { key: "spd24", label: "2024 Median Speed (mph)", axis: "left", color: "#38bdf8", values: d24.speed_mph, fmt: (v) => fmtNum(v, 1, " mph"), fill: d26 ? 0 : 0.1 },
-          { key: "spd19", label: "2019 Median Speed (mph)", axis: "left", color: "#fb923c", values: d19.speed_mph, fmt: (v) => fmtNum(v, 1, " mph"), dashed: true },
-        );
-        const columns = [];
-        if (d26) {
-          columns.push({ header: "2026* Speed (mph)", values: d26.speed_mph, fmt: (v) => fmtNum(v, 1) });
-        }
-        columns.push(
-          { header: "2024 Speed (mph)", values: d24.speed_mph, fmt: (v) => fmtNum(v, 1) },
-          { header: "2019 Speed (mph)", values: d19.speed_mph, fmt: (v) => fmtNum(v, 1) },
-        );
-        if (d26) {
-          columns.push({ header: "2026* Drop (%)", values: d26.drop_pct, fmt: (v) => fmtNum(v, 1, "%") });
-        }
-        columns.push(
-          { header: "2024 Drop (%)", values: d24.drop_pct, fmt: (v) => fmtNum(v, 1, "%") },
-          { header: "2019 Drop (%)", values: d19.drop_pct, fmt: (v) => fmtNum(v, 1, "%") },
-        );
-        const ff26Note = p.summary["2026"] ? `${p.summary["2026"].freeflow_mph} mph (2026*) · ` : "";
-        return {
-          title: `Region #${p.region_id}: ${p.region} — Arterial Speed Comparison`,
-          subtitle: `Free-flow baseline: ${ff26Note}${p.summary["2024"]?.freeflow_mph} mph (2024) · ${p.summary["2019"]?.freeflow_mph} mph (2019)`,
-          csvName: `region_${p.region_id}_speed_comparison.csv`,
-          leftAxis: { label: "Speed (mph)", max: maxSpd, fmt: (v) => `${Math.round(v)} mph` },
-          rightAxis: null,
-          series,
-          columns,
-        };
-      }
-
       const maxDrop = Math.max(35, ...dCur.drop_pct.filter(Number.isFinite)) * 1.12;
       const maxFlux = Math.max(100, ...dCur.flux.filter(Number.isFinite)) * 1.12;
       return {
-        title: `Region #${p.region_id}: ${p.region} — Speed Drop vs. Commuter Flux (${vintageLabel(yrKey)})`,
-        subtitle: `24h Pearson r = ${p.summary[yrKey]?.r_24h} · Optimal rush lag = ${p.summary[yrKey]?.best_lag_min >= 0 ? "+" : ""}${p.summary[yrKey]?.best_lag_min} min · Free-flow ${p.summary[yrKey]?.freeflow_mph} mph${yrKey === "2026" ? " · vs. 2024 LODES" : ""}`,
-        csvName: `region_${p.region_id}_${yrKey}.csv`,
-        leftAxis: { label: "Speed Drop (%)", max: maxDrop, fmt: (v) => `${Math.round(v)}%` },
-        rightAxis: { label: "Commuter Flux", max: maxFlux, fmt: (v) => fmtCompact(v) },
+        leftAxis: { max: maxDrop, fmt: (v) => `${Math.round(v)}%` },
+        rightAxis: { max: maxFlux, fmt: (v) => fmtCompact(v) },
         series: [
-          { key: "drop", label: "Empirical Speed Drop (%)", axis: "left", color: "#f43f5e", values: dCur.drop_pct, fmt: (v) => fmtNum(v, 1, "%"), fill: 0.14 },
-          { key: "flux", label: "Modeled Commuter Flux", axis: "right", color: "#38bdf8", values: dCur.flux, fmt: fmtInt, fill: 0.09 },
-        ],
-        columns: [
-          { header: "Speed (mph)", values: dCur.speed_mph, fmt: (v) => fmtNum(v, 1) },
-          { header: "Speed Drop (%)", values: dCur.drop_pct, fmt: (v) => fmtNum(v, 1, "%") },
-          { header: "Commuter Flux", values: dCur.flux, fmt: fmtInt },
-          { header: "Flux / km²", values: dCur.flux_per_km2, fmt: fmtInt },
-          { header: "At Work", values: dCur.at_work, fmt: fmtInt },
+          { key: "drop", label: "Speed Drop (%)", axis: "left", color: "#f43f5e", values: dCur.drop_pct, fill: 0.14 },
+          { key: "flux", label: "Commuter Flux", axis: "right", color: "#38bdf8", values: dCur.flux, fill: 0.09 },
         ],
       };
     }
@@ -799,93 +700,30 @@
     const negD = corr.neg_dir;
     const pDiu = corr.directions[posD]?.diurnal?.[yrKey];
     const nDiu = corr.directions[negD]?.diurnal?.[yrKey];
-    const pDiu19 = corr.directions[posD]?.diurnal?.["2019"];
-    const nDiu19 = corr.directions[negD]?.diurnal?.["2019"];
-    const pDiu24 = corr.directions[posD]?.diurnal?.["2024"];
-    const nDiu24 = corr.directions[negD]?.diurnal?.["2024"];
-    const pDiu26 = corr.directions[posD]?.diurnal?.["2026"];
-    const nDiu26 = corr.directions[negD]?.diurnal?.["2026"];
-
-    if (inspectorView === "dir_speed_yoy") {
-      const allSpd = [
-        ...(pDiu26?.speed_mph || []),
-        ...(nDiu26?.speed_mph || []),
-        ...(pDiu24?.speed_mph || []),
-        ...(nDiu24?.speed_mph || []),
-        ...(pDiu19?.speed_mph || []),
-        ...(nDiu19?.speed_mph || []),
-      ].filter(Number.isFinite);
-      const maxSpd = Math.ceil(Math.max(30, ...allSpd) / 5) * 5;
-      const series = [];
-      if (pDiu26 && nDiu26) {
-        series.push(
-          { key: "p26", label: `${posD} 2026* (mph)`, axis: "left", color: "#34d399", values: pDiu26.speed_mph || [], fmt: (v) => fmtNum(v, 1, " mph") },
-          { key: "n26", label: `${negD} 2026* (mph)`, axis: "left", color: "#facc15", values: nDiu26.speed_mph || [], fmt: (v) => fmtNum(v, 1, " mph") },
-        );
-      }
-      series.push(
-        { key: "p24", label: `${posD} 2024 (mph)`, axis: "left", color: "#38bdf8", values: pDiu24?.speed_mph || [], fmt: (v) => fmtNum(v, 1, " mph") },
-        { key: "n24", label: `${negD} 2024 (mph)`, axis: "left", color: "#fb923c", values: nDiu24?.speed_mph || [], fmt: (v) => fmtNum(v, 1, " mph") },
-        { key: "p19", label: `${posD} 2019 (mph)`, axis: "left", color: "#38bdf8", values: pDiu19?.speed_mph || [], fmt: (v) => fmtNum(v, 1, " mph"), dashed: true },
-        { key: "n19", label: `${negD} 2019 (mph)`, axis: "left", color: "#fb923c", values: nDiu19?.speed_mph || [], fmt: (v) => fmtNum(v, 1, " mph"), dashed: true },
-      );
-      const columns = [];
-      if (pDiu26 && nDiu26) {
-        columns.push(
-          { header: `${posD} 2026* mph`, values: pDiu26.speed_mph || [], fmt: (v) => fmtNum(v, 1) },
-          { header: `${negD} 2026* mph`, values: nDiu26.speed_mph || [], fmt: (v) => fmtNum(v, 1) },
-        );
-      }
-      columns.push(
-        { header: `${posD} 2024 mph`, values: pDiu24?.speed_mph || [], fmt: (v) => fmtNum(v, 1) },
-        { header: `${posD} 2019 mph`, values: pDiu19?.speed_mph || [], fmt: (v) => fmtNum(v, 1) },
-        { header: `${negD} 2024 mph`, values: nDiu24?.speed_mph || [], fmt: (v) => fmtNum(v, 1) },
-        { header: `${negD} 2019 mph`, values: nDiu19?.speed_mph || [], fmt: (v) => fmtNum(v, 1) },
-      );
-      return {
-        title: `${corr.street} — Directional Arterial Speed (2026* / 2024 / 2019)`,
-        subtitle: `${posD} & ${negD} weighted corridor speeds across ${corr.n_segments} monitored segments (${corr.length_km} km)`,
-        csvName: `corridor_${corr.street.toLowerCase().replace(/\s+/g, "_")}_speed_yoy.csv`,
-        leftAxis: { label: "Speed (mph)", max: maxSpd, fmt: (v) => `${Math.round(v)} mph` },
-        rightAxis: null,
-        series,
-        columns,
-      };
-    }
-
     const allDrops = [...(pDiu?.drop_pct || []), ...(nDiu?.drop_pct || [])].filter(Number.isFinite);
     const allFlux = [...(pDiu?.flux || []), ...(nDiu?.flux || [])].filter(Number.isFinite);
     const maxDrop = Math.max(30, ...allDrops) * 1.12;
     const maxFlux = Math.max(100, ...allFlux) * 1.12;
     return {
-      title: `${corr.street}: ${posD} vs. ${negD} — Speed Drop & Directional Flux (${vintageLabel(yrKey)})`,
-      subtitle: `Solid = Empirical Speed Drop % (left) · Dashed = Modeled Directional Commuter Flux (right) · ${corr.asymmetry?.[yrKey]?.reversal_sign_match ? "AM↔PM Reversal Aligned" : "Balanced Corridor"}${yrKey === "2026" ? " · Jan–Apr 2026 vs 2024 LODES" : ""}`,
-      csvName: `corridor_${corr.street.toLowerCase().replace(/\s+/g, "_")}_${yrKey}.csv`,
-      leftAxis: { label: "Speed Drop (%)", max: maxDrop, fmt: (v) => `${Math.round(v)}%` },
-      rightAxis: { label: "Directional Flux", max: maxFlux, fmt: (v) => fmtCompact(v) },
+      leftAxis: { max: maxDrop, fmt: (v) => `${Math.round(v)}%` },
+      rightAxis: { max: maxFlux, fmt: (v) => fmtCompact(v) },
       series: [
-        { key: "p_drop", label: `${posD} Speed Drop %`, axis: "left", color: "#38bdf8", values: pDiu?.drop_pct || [], fmt: (v) => fmtNum(v, 1, "%"), fill: 0.1 },
-        { key: "n_drop", label: `${negD} Speed Drop %`, axis: "left", color: "#fb923c", values: nDiu?.drop_pct || [], fmt: (v) => fmtNum(v, 1, "%"), fill: 0.1 },
-        { key: "p_flux", label: `${posD} Commuter Flux`, axis: "right", color: "#7dd3fc", values: pDiu?.flux || [], fmt: fmtInt, dashed: true },
-        { key: "n_flux", label: `${negD} Commuter Flux`, axis: "right", color: "#fdba74", values: nDiu?.flux || [], fmt: fmtInt, dashed: true },
-      ],
-      columns: [
-        { header: `${posD} mph`, values: pDiu?.speed_mph || [], fmt: (v) => fmtNum(v, 1) },
-        { header: `${posD} Drop %`, values: pDiu?.drop_pct || [], fmt: (v) => fmtNum(v, 1, "%") },
-        { header: `${posD} Flux`, values: pDiu?.flux || [], fmt: fmtInt },
-        { header: `${negD} mph`, values: nDiu?.speed_mph || [], fmt: (v) => fmtNum(v, 1) },
-        { header: `${negD} Drop %`, values: nDiu?.drop_pct || [], fmt: (v) => fmtNum(v, 1, "%") },
-        { header: `${negD} Flux`, values: nDiu?.flux || [], fmt: fmtInt },
+        { key: "p_drop", label: `${posD} Drop %`, axis: "left", color: "#38bdf8", values: pDiu?.drop_pct || [], fill: 0.1 },
+        { key: "n_drop", label: `${negD} Drop %`, axis: "left", color: "#fb923c", values: nDiu?.drop_pct || [], fill: 0.1 },
+        { key: "p_flux", label: `${posD} Flux`, axis: "right", color: "#7dd3fc", values: pDiu?.flux || [], dashed: true },
+        { key: "n_flux", label: `${negD} Flux`, axis: "right", color: "#fdba74", values: nDiu?.flux || [], dashed: true },
       ],
     };
   }
 
-  // ---------- Reusable High-DPI Canvas Plotter ----------
-  function renderPlotCanvas(canvas, spec, opts = {}) {
+  // ---------- High-DPI Mini Canvas Plotter ----------
+  const MINI_CHART_PAD = { l: 38, r: 14, t: 10, b: 20 };
+
+  function renderPlotCanvas(canvas, spec) {
     const ctx = canvas.getContext("2d");
     const dpr = window.devicePixelRatio || 1;
-    const cssW = canvas.clientWidth || opts.fallbackW || 320;
-    const cssH = opts.height || 175;
+    const cssW = canvas.clientWidth || 320;
+    const cssH = canvas.clientHeight || 175;
     if (canvas.width !== Math.round(cssW * dpr) || canvas.height !== Math.round(cssH * dpr)) {
       canvas.width = Math.round(cssW * dpr);
       canvas.height = Math.round(cssH * dpr);
@@ -893,34 +731,13 @@
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
     ctx.clearRect(0, 0, cssW, cssH);
 
-    const hasRight = Boolean(spec.rightAxis && opts.showRightAxis);
-    const pad = {
-      l: opts.expanded ? 54 : 38,
-      r: hasRight ? 56 : 14,
-      t: opts.expanded ? 18 : 10,
-      b: opts.expanded ? 28 : 20,
-    };
+    const pad = MINI_CHART_PAD;
     const w = cssW - pad.l - pad.r;
     const h = cssH - pad.t - pad.b;
     const xOf = (bin) => pad.l + (bin / 143) * w;
 
-    // Shaded AM Rush (07:00-09:00 = bins 42..54) & PM Rush (16:00-18:00 = bins 96..108)
-    if (opts.expanded) {
-      ctx.fillStyle = "rgba(56, 189, 248, 0.06)";
-      ctx.fillRect(xOf(42), pad.t, xOf(54) - xOf(42), h);
-      ctx.fillStyle = "rgba(251, 146, 60, 0.06)";
-      ctx.fillRect(xOf(96), pad.t, xOf(108) - xOf(96), h);
-
-      ctx.font = "10px -apple-system, Inter, sans-serif";
-      ctx.textAlign = "center";
-      ctx.fillStyle = "rgba(125, 211, 252, 0.7)";
-      ctx.fillText("AM Rush", xOf(48), pad.t + 11);
-      ctx.fillStyle = "rgba(253, 186, 116, 0.75)";
-      ctx.fillText("PM Rush", xOf(102), pad.t + 11);
-    }
-
     // Horizontal grid lines + Y-axis labels
-    const yTicks = opts.expanded ? [0, 0.25, 0.5, 0.75, 1] : [0, 0.5, 1];
+    const yTicks = [0, 0.5, 1];
     ctx.font = "10px ui-monospace, Menlo, monospace";
     for (const frac of yTicks) {
       const y = pad.t + h - frac * h;
@@ -934,17 +751,10 @@
       ctx.fillStyle = "#94a3b8";
       ctx.textAlign = "right";
       ctx.fillText(spec.leftAxis.fmt(spec.leftAxis.max * frac), pad.l - 6, y + 3);
-
-      if (hasRight) {
-        ctx.textAlign = "left";
-        ctx.fillStyle = "#7dd3fc";
-        ctx.fillText(spec.rightAxis.fmt(spec.rightAxis.max * frac), pad.l + w + 6, y + 3);
-      }
     }
 
     // Vertical time grid lines
-    const hourStep = opts.expanded ? 2 : 4;
-    for (let hr = 0; hr <= 24; hr += hourStep) {
+    for (let hr = 0; hr <= 24; hr += 4) {
       const bin = Math.min(143, hr * 6);
       const x = xOf(bin);
       ctx.strokeStyle = "rgba(148, 163, 184, 0.12)";
@@ -955,7 +765,7 @@
 
       ctx.fillStyle = "#94a3b8";
       ctx.textAlign = "center";
-      ctx.fillText(opts.expanded ? `${String(hr).padStart(2, "0")}:00` : `${String(hr).padStart(2, "0")}`, x, cssH - 6);
+      ctx.fillText(`${String(hr).padStart(2, "0")}`, x, cssH - 6);
     }
 
     // Plot series
@@ -967,7 +777,7 @@
 
       ctx.save();
       ctx.strokeStyle = s.color;
-      ctx.lineWidth = s.dashed ? 1.6 : opts.expanded ? 2.4 : 2.0;
+      ctx.lineWidth = s.dashed ? 1.6 : 2.0;
       if (s.dashed) ctx.setLineDash([5, 4]);
       ctx.beginPath();
       let started = false;
@@ -1008,38 +818,6 @@
     ctx.moveTo(px, pad.t);
     ctx.lineTo(px, pad.t + h);
     ctx.stroke();
-
-    // Interactive hover crosshair & dots (expanded mode)
-    const inspectBin = opts.hoverBin != null ? opts.hoverBin : opts.expanded ? state.timeBin : null;
-    if (opts.expanded && inspectBin != null) {
-      const hx = xOf(inspectBin);
-      if (opts.hoverBin != null && opts.hoverBin !== state.timeBin) {
-        ctx.save();
-        ctx.strokeStyle = "rgba(56, 189, 248, 0.7)";
-        ctx.setLineDash([3, 3]);
-        ctx.lineWidth = 1.2;
-        ctx.beginPath();
-        ctx.moveTo(hx, pad.t);
-        ctx.lineTo(hx, pad.t + h);
-        ctx.stroke();
-        ctx.restore();
-      }
-      for (const s of spec.series) {
-        const v = s.values?.[inspectBin];
-        if (v == null || !Number.isFinite(v)) continue;
-        const axisObj = s.axis === "right" && spec.rightAxis ? spec.rightAxis : spec.leftAxis;
-        const y = pad.t + h - (Math.max(0, v) / Math.max(axisObj.max, 1e-6)) * h;
-        ctx.beginPath();
-        ctx.arc(hx, y, 4.2, 0, Math.PI * 2);
-        ctx.fillStyle = s.color;
-        ctx.fill();
-        ctx.lineWidth = 1.5;
-        ctx.strokeStyle = "#090d16";
-        ctx.stroke();
-      }
-    }
-
-    return { pad, w, h };
   }
 
   function renderLegendHTML(series) {
@@ -1052,11 +830,7 @@
   }
 
   function drawMiniChart() {
-    // Mini chart always uses the primary view for the active mode
-    const savedView = state.inspectorView;
-    state.inspectorView = INSPECTOR_VIEWS[state.mode][0].id;
-    const spec = buildInspectorSpec();
-    state.inspectorView = savedView;
+    const spec = buildChartSpec();
 
     document.getElementById("chart-title").textContent =
       state.mode === "h3"
@@ -1064,182 +838,10 @@
         : state.mode === "regions"
           ? `${(data.regions.features.find((f) => f.properties.region_id === state.selectedRegionId) || data.regions.features[0]).properties.region}`
           : `${state.selectedCorridor} (${vintageLabel(activeYearKey())})`;
-    document.getElementById("chart-subtitle").textContent = "Click chart or ⤢ to inspect 144-bin data";
+    document.getElementById("chart-subtitle").textContent = "Tap chart to jump to any time";
     document.getElementById("chart-legend").innerHTML = renderLegendHTML(spec.series);
 
-    renderPlotCanvas(document.getElementById("diurnal-canvas"), spec, {
-      height: 175,
-      expanded: false,
-      showRightAxis: false,
-    });
-  }
-
-  // ---------- Expanded Plot & Data Inspector Modal ----------
-  function syncInspectorEntityDropdown() {
-    const sel = document.getElementById("inspector-entity-select");
-    if (state.mode === "h3") {
-      sel.style.display = "none";
-      return;
-    }
-    sel.style.display = "block";
-    if (state.mode === "regions") {
-      sel.innerHTML = data.regions.features
-        .map((f) => `<option value="${f.properties.region_id}">#${f.properties.region_id} ${f.properties.region}</option>`)
-        .join("");
-      sel.value = String(state.selectedRegionId);
-    } else {
-      const names = Object.keys(data.corridors.corridors).sort();
-      sel.innerHTML = names
-        .map((n) => {
-          const c = data.corridors.corridors[n];
-          return `<option value="${n}">${n} (${c.pos_dir}/${c.neg_dir})</option>`;
-        })
-        .join("");
-      sel.value = state.selectedCorridor;
-    }
-  }
-
-  function updateInspectorHoverReadout(spec, bin) {
-    const el = document.getElementById("inspector-hover-readout");
-    const targetBin = bin != null ? bin : state.timeBin;
-    const parts = spec.series.map((s) => {
-      const v = s.values?.[targetBin];
-      return `<span style="color:${s.color}">${s.label.split(" (")[0]}:</span> <strong>${s.fmt(v)}</strong>`;
-    });
-    el.innerHTML = `<strong>${formatTime(targetBin)}</strong> · ${parts.join(" &nbsp;|&nbsp; ")}`;
-  }
-
-  function filterBinsForWindow(win) {
-    const bins = [];
-    for (let b = 0; b < 144; b++) {
-      if (win === "all") bins.push(b);
-      else if (win === "am" && b >= 42 && b <= 54) bins.push(b);
-      else if (win === "mid" && b >= 60 && b <= 84) bins.push(b);
-      else if (win === "pm" && b >= 96 && b <= 108) bins.push(b);
-      else if (win === "night" && b <= 30) bins.push(b);
-    }
-    return bins;
-  }
-
-  function renderInspectorTable(spec) {
-    const thead = document.getElementById("inspector-thead");
-    const tbody = document.getElementById("inspector-tbody");
-    const bins = filterBinsForWindow(state.inspectorWindow);
-
-    thead.innerHTML = `<tr><th>Time</th>${spec.columns.map((c) => `<th>${c.header}</th>`).join("")}</tr>`;
-    tbody.innerHTML = bins
-      .map((b) => {
-        const cls = b === state.timeBin ? ' class="row-active"' : "";
-        const cells = spec.columns.map((c) => `<td>${c.fmt(c.values?.[b])}</td>`).join("");
-        return `<tr data-row-bin="${b}"${cls}><td>${formatTime(b)} <span class="muted">${timePeriodLabel(b)}</span></td>${cells}</tr>`;
-      })
-      .join("");
-
-    tbody.querySelectorAll("tr[data-row-bin]").forEach((tr) => {
-      tr.addEventListener("mouseenter", () => {
-        state.hoverBin = Number(tr.dataset.rowBin);
-        if (lastInspectorSpec) {
-          renderPlotCanvas(document.getElementById("expanded-canvas"), lastInspectorSpec, {
-            height: 310,
-            fallbackW: 960,
-            expanded: true,
-            showRightAxis: true,
-            hoverBin: state.hoverBin,
-          });
-          updateInspectorHoverReadout(lastInspectorSpec, state.hoverBin);
-        }
-      });
-      tr.addEventListener("click", () => {
-        state.timeBin = Number(tr.dataset.rowBin);
-        renderAll();
-      });
-    });
-  }
-
-  function renderExpandedInspector() {
-    if (!state.inspectorOpen) return;
-
-    const views = INSPECTOR_VIEWS[state.mode];
-    if (!views.some((v) => v.id === state.inspectorView)) {
-      state.inspectorView = views[0].id;
-    }
-
-    syncInspectorEntityDropdown();
-
-    // Sync year pill in modal
-    const yrKey = activeYearKey();
-    document.querySelectorAll("#inspector-year-tabs .seg-btn").forEach((b) => {
-      b.classList.toggle("active", b.dataset.iyr === yrKey);
-    });
-
-    // View toggle buttons
-    const viewWrap = document.getElementById("inspector-chart-views");
-    viewWrap.innerHTML = views
-      .map(
-        (v) =>
-          `<button class="chip-btn ${v.id === state.inspectorView ? "active" : ""}" data-iview="${v.id}">${v.label}</button>`
-      )
-      .join("");
-    viewWrap.querySelectorAll("[data-iview]").forEach((btn) => {
-      btn.addEventListener("click", () => {
-        state.inspectorView = btn.dataset.iview;
-        renderExpandedInspector();
-      });
-    });
-
-    const spec = buildInspectorSpec();
-    lastInspectorSpec = spec;
-
-    document.getElementById("inspector-title").textContent = spec.title;
-    document.getElementById("inspector-subtitle").textContent = spec.subtitle;
-    document.getElementById("expanded-legend").innerHTML = renderLegendHTML(spec.series);
-
-    renderPlotCanvas(document.getElementById("expanded-canvas"), spec, {
-      height: 310,
-      fallbackW: 960,
-      expanded: true,
-      showRightAxis: true,
-      hoverBin: state.hoverBin,
-    });
-    updateInspectorHoverReadout(spec, state.hoverBin);
-    renderInspectorTable(spec);
-  }
-
-  function exportInspectorCSV() {
-    if (!lastInspectorSpec) return;
-    const spec = lastInspectorSpec;
-    const headers = ["time_bin", "time_hhmm", ...spec.columns.map((c) => c.header)];
-    const lines = [headers.join(",")];
-    for (let b = 0; b < 144; b++) {
-      const vals = spec.columns.map((c) => {
-        const v = c.values?.[b];
-        return v == null || !Number.isFinite(v) ? "" : Number(v.toFixed(3));
-      });
-      lines.push([b, formatTime(b), ...vals].join(","));
-    }
-    const blob = new Blob([lines.join("\n")], { type: "text/csv;charset=utf-8;" });
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement("a");
-    a.href = url;
-    a.download = spec.csvName || "chicago_commute_timeseries.csv";
-    document.body.appendChild(a);
-    a.click();
-    a.remove();
-    URL.revokeObjectURL(url);
-  }
-
-  function openInspectorModal() {
-    state.inspectorOpen = true;
-    state.hoverBin = null;
-    document.getElementById("tooltip").style.display = "none";
-    document.getElementById("chart-modal").style.display = "flex";
-    requestAnimationFrame(() => renderExpandedInspector());
-  }
-
-  function closeInspectorModal() {
-    state.inspectorOpen = false;
-    state.hoverBin = null;
-    document.getElementById("chart-modal").style.display = "none";
+    renderPlotCanvas(document.getElementById("diurnal-canvas"), spec);
   }
 
   function openHelpModal() {
@@ -1253,6 +855,45 @@
     document.getElementById("help-modal").style.display = "none";
   }
 
+  // ---------- Collapsible Panels (Desktop + Mobile Drawers) ----------
+  function syncPanelVisibility() {
+    const leftPanel = document.getElementById("panel-left");
+    const rightPanel = document.getElementById("panel-right");
+    const restoreLeft = document.getElementById("btn-restore-left");
+    const restoreRight = document.getElementById("btn-restore-right");
+
+    leftPanel.classList.toggle("collapsed", state.leftCollapsed);
+    rightPanel.classList.toggle("collapsed", state.rightCollapsed);
+
+    restoreLeft.style.display = state.leftCollapsed ? "inline-flex" : "none";
+    restoreLeft.setAttribute("aria-expanded", String(!state.leftCollapsed));
+
+    restoreRight.style.display = state.rightCollapsed ? "inline-flex" : "none";
+    restoreRight.setAttribute("aria-expanded", String(!state.rightCollapsed));
+
+    if (isMobileViewport() && (!state.leftCollapsed || !state.rightCollapsed)) {
+      document.getElementById("tooltip").style.display = "none";
+    }
+  }
+
+  function setPanelCollapsed(side, collapsed) {
+    if (side === "left") {
+      state.leftCollapsed = collapsed;
+      if (!collapsed && isMobileViewport()) {
+        state.rightCollapsed = true;
+      }
+    } else {
+      state.rightCollapsed = collapsed;
+      if (!collapsed && isMobileViewport()) {
+        state.leftCollapsed = true;
+      }
+    }
+    syncPanelVisibility();
+    if (!state.rightCollapsed && data.summary) {
+      requestAnimationFrame(() => drawMiniChart());
+    }
+  }
+
   // ---------- Full Render ----------
   function renderAll() {
     document.getElementById("clock-display").textContent = formatTime(state.timeBin);
@@ -1262,10 +903,6 @@
     updateLegend();
     updateKPIsAndDetails();
     drawMiniChart();
-
-    if (state.inspectorOpen) {
-      renderExpandedInspector();
-    }
 
     if (overlay) {
       overlay.setProps({ layers: buildLayers() });
@@ -1293,7 +930,6 @@
         document.querySelectorAll("#mode-tabs .seg-btn").forEach((b) => b.classList.remove("active"));
         btn.classList.add("active");
         state.mode = btn.dataset.mode;
-        state.inspectorView = INSPECTOR_VIEWS[state.mode][0].id;
         syncMetricDropdown();
         renderAll();
       });
@@ -1356,20 +992,19 @@
       renderAll();
     });
 
-    // Collapsible right drawer
-    const rightPanel = document.getElementById("panel-right");
-    const restorePill = document.getElementById("btn-restore-right");
-    document.getElementById("btn-collapse-right").addEventListener("click", () => {
-      state.rightCollapsed = true;
-      rightPanel.classList.add("collapsed");
-      restorePill.style.display = "block";
+    // Collapsible left & right drawers
+    document.getElementById("btn-collapse-left").addEventListener("click", () => setPanelCollapsed("left", true));
+    document.getElementById("btn-restore-left").addEventListener("click", () => setPanelCollapsed("left", false));
+    document.getElementById("btn-collapse-right").addEventListener("click", () => setPanelCollapsed("right", true));
+    document.getElementById("btn-restore-right").addEventListener("click", () => setPanelCollapsed("right", false));
+    document.getElementById("map").addEventListener("pointerdown", () => {
+      if (isMobileViewport() && (!state.leftCollapsed || !state.rightCollapsed)) {
+        state.leftCollapsed = true;
+        state.rightCollapsed = true;
+        syncPanelVisibility();
+      }
     });
-    restorePill.addEventListener("click", () => {
-      state.rightCollapsed = false;
-      rightPanel.classList.remove("collapsed");
-      restorePill.style.display = "none";
-      renderAll();
-    });
+    syncPanelVisibility();
 
     // Help / Documentation modal
     document.getElementById("btn-help").addEventListener("click", openHelpModal);
@@ -1386,89 +1021,13 @@
       });
     });
 
-    // Expanded Plot & Data Inspector triggers
-    document.getElementById("btn-expand-chart").addEventListener("click", openInspectorModal);
-    document.getElementById("btn-expand-top").addEventListener("click", openInspectorModal);
-    document.getElementById("diurnal-canvas").addEventListener("click", openInspectorModal);
-    document.getElementById("btn-close-chart-modal").addEventListener("click", closeInspectorModal);
-    document.getElementById("chart-modal").addEventListener("click", (e) => {
-      if (e.target.id === "chart-modal") closeInspectorModal();
-    });
-    document.getElementById("btn-download-csv").addEventListener("click", exportInspectorCSV);
-
-    document.getElementById("inspector-entity-select").addEventListener("change", (e) => {
-      if (state.mode === "regions") {
-        state.selectedRegionId = Number(e.target.value);
-        document.getElementById("region-select").value = e.target.value;
-      } else if (state.mode === "corridors") {
-        state.selectedCorridor = e.target.value;
-        document.getElementById("corridor-select").value = e.target.value;
-      }
-      renderAll();
-    });
-
-    document.querySelectorAll("#inspector-year-tabs .seg-btn").forEach((btn) => {
-      btn.addEventListener("click", () => {
-        state.year = btn.dataset.iyr;
-        document.querySelectorAll("#year-tabs .seg-btn").forEach((b) => {
-          b.classList.toggle("active", b.dataset.year === state.year);
-        });
-        syncMetricDropdown();
-        renderAll();
-      });
-    });
-
-    document.querySelectorAll("#table-window-filters [data-win]").forEach((btn) => {
-      btn.addEventListener("click", () => {
-        document.querySelectorAll("#table-window-filters [data-win]").forEach((b) => b.classList.remove("active"));
-        btn.classList.add("active");
-        state.inspectorWindow = btn.dataset.win;
-        if (lastInspectorSpec) renderInspectorTable(lastInspectorSpec);
-      });
-    });
-
-    // Interactive mouse hover + click-to-seek on expanded canvas
-    const expCanvas = document.getElementById("expanded-canvas");
-    function binFromCanvasEvent(e) {
-      const rect = expCanvas.getBoundingClientRect();
-      const hasRight = Boolean(lastInspectorSpec?.rightAxis);
-      const padL = 54;
-      const padR = hasRight ? 56 : 14;
+    // Click/tap on mini diurnal chart to seek time
+    const miniCanvas = document.getElementById("diurnal-canvas");
+    miniCanvas.addEventListener("click", (e) => {
+      const rect = miniCanvas.getBoundingClientRect();
       const x = e.clientX - rect.left;
-      const frac = Math.max(0, Math.min(1, (x - padL) / Math.max(1, rect.width - padL - padR)));
-      return Math.round(frac * 143);
-    }
-
-    expCanvas.addEventListener("mousemove", (e) => {
-      if (!lastInspectorSpec) return;
-      state.hoverBin = binFromCanvasEvent(e);
-      renderPlotCanvas(expCanvas, lastInspectorSpec, {
-        height: 310,
-        fallbackW: 960,
-        expanded: true,
-        showRightAxis: true,
-        hoverBin: state.hoverBin,
-      });
-      updateInspectorHoverReadout(lastInspectorSpec, state.hoverBin);
-    });
-
-    expCanvas.addEventListener("mouseleave", () => {
-      state.hoverBin = null;
-      if (lastInspectorSpec) {
-        renderPlotCanvas(expCanvas, lastInspectorSpec, {
-          height: 310,
-          fallbackW: 960,
-          expanded: true,
-          showRightAxis: true,
-          hoverBin: null,
-        });
-        updateInspectorHoverReadout(lastInspectorSpec, state.timeBin);
-      }
-    });
-
-    expCanvas.addEventListener("click", (e) => {
-      if (!lastInspectorSpec) return;
-      state.timeBin = binFromCanvasEvent(e);
+      const frac = Math.max(0, Math.min(1, (x - MINI_CHART_PAD.l) / Math.max(1, rect.width - MINI_CHART_PAD.l - MINI_CHART_PAD.r)));
+      state.timeBin = Math.round(frac * 143);
       renderAll();
     });
 
@@ -1503,17 +1062,19 @@
     // Keyboard shortcuts
     window.addEventListener("keydown", (e) => {
       if (e.key === "Escape") {
-        if (state.inspectorOpen) closeInspectorModal();
-        if (state.helpOpen) closeHelpModal();
+        if (state.helpOpen) {
+          closeHelpModal();
+        } else if (isMobileViewport() && (!state.leftCollapsed || !state.rightCollapsed)) {
+          state.leftCollapsed = true;
+          state.rightCollapsed = true;
+          syncPanelVisibility();
+        }
         return;
       }
       if (e.target.tagName === "SELECT" || e.target.tagName === "INPUT") return;
       if (e.key === "?") {
         e.preventDefault();
         state.helpOpen ? closeHelpModal() : openHelpModal();
-      } else if (e.key === "e" || e.key === "E") {
-        e.preventDefault();
-        state.inspectorOpen ? closeInspectorModal() : openInspectorModal();
       } else if (e.code === "Space") {
         e.preventDefault();
         togglePlay();
@@ -1529,9 +1090,17 @@
       }
     });
 
+    let wasMobile = isMobileViewport();
     window.addEventListener("resize", () => {
-      drawMiniChart();
-      if (state.inspectorOpen) renderExpandedInspector();
+      const nowMobile = isMobileViewport();
+      if (nowMobile !== wasMobile) {
+        wasMobile = nowMobile;
+        if (nowMobile && !state.leftCollapsed && !state.rightCollapsed) {
+          state.rightCollapsed = true;
+        }
+        syncPanelVisibility();
+      }
+      if (data.summary) drawMiniChart();
     });
 
     // Smooth animation loop

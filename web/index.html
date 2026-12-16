@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
   <meta charset="UTF-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
   <title>Chicago Commute &amp; Arterial Traffic Explorer</title>
   <link rel="stylesheet" href="https://unpkg.com/maplibre-gl@4.7.1/dist/maplibre-gl.css" />
   <link rel="stylesheet" href="./styles.css" />
@@ -21,8 +21,13 @@
     </div>
   </div>
 
-  <!-- Left Control Panel (Compact & Clean) -->
-  <aside class="panel panel-left">
+  <!-- Floating Restore Pill for Left Controls (shown when left panel is collapsed) -->
+  <button id="btn-restore-left" class="restore-pill restore-pill-left" style="display: none;" title="Show controls" aria-expanded="false" aria-controls="panel-left">
+    &#9776; Controls
+  </button>
+
+  <!-- Left Control Panel (Collapsible) -->
+  <aside class="panel panel-left" id="panel-left">
     <div class="panel-header">
       <div>
         <h1>Chicago Commute</h1>
@@ -31,6 +36,7 @@
       <div class="header-actions">
         <button id="btn-help" class="chip-btn chip-accent" title="Analysis guide &amp; documentation (?)">? Guide</button>
         <button id="btn-toggle-3d" class="chip-btn active" title="Toggle 2D / 3D pitch">3D</button>
+        <button id="btn-collapse-left" class="icon-btn" title="Hide controls" aria-label="Hide controls">&times;</button>
       </div>
     </div>
 
@@ -45,7 +51,7 @@
 
     <div class="section">
       <label class="section-label">Vintage</label>
-      <div class="segmented" id="year-tabs">
+      <div class="segmented segmented-4" id="year-tabs">
         <button class="seg-btn" data-year="2026" title="Partial 2026 traffic speeds (Jan–Apr 2026; paired with 2024 LODES)">2026*</button>
         <button class="seg-btn active" data-year="2024">2024</button>
         <button class="seg-btn" data-year="2019">2019</button>
@@ -88,8 +94,8 @@
   </aside>
 
   <!-- Floating Restore Pill (shown when right panel is collapsed) -->
-  <button id="btn-restore-right" class="restore-pill" style="display: none;" title="Show analytics drawer">
-    Analytics &amp; Chart &#9666;
+  <button id="btn-restore-right" class="restore-pill restore-pill-right" style="display: none;" title="Show analytics drawer" aria-expanded="false" aria-controls="panel-right">
+    Analytics &#9662;
   </button>
 
   <!-- Right Analytics & Sparkline Panel (Collapsible) -->
@@ -97,8 +103,7 @@
     <div class="drawer-top">
       <span id="drawer-heading" class="drawer-heading">Metro Summary</span>
       <div class="header-actions">
-        <button id="btn-expand-top" class="chip-btn chip-accent" title="Expand time-series plot &amp; data table (E)">&#x2922; Inspect</button>
-        <button id="btn-collapse-right" class="icon-btn" title="Hide panel">&times;</button>
+        <button id="btn-collapse-right" class="icon-btn" title="Hide panel" aria-label="Hide analytics panel">&times;</button>
       </div>
     </div>
 
@@ -108,9 +113,8 @@
       <div class="chart-header">
         <div>
           <div id="chart-title" class="chart-title">Metro 24-Hour Workday</div>
-          <div id="chart-subtitle" class="chart-subtitle">Click chart to expand &amp; inspect data</div>
+          <div id="chart-subtitle" class="chart-subtitle">Tap chart to jump to any time</div>
         </div>
-        <button id="btn-expand-chart" class="chip-btn" title="Expand plot &amp; inspect 144-bin data (E)">&#x2922;</button>
       </div>
       <canvas id="diurnal-canvas" class="mini-canvas" width="320" height="175"></canvas>
       <div id="chart-legend" class="chart-legend"></div>
@@ -153,57 +157,6 @@
       <button class="chip-btn" data-bin="103">PM 17:10</button>
     </div>
   </footer>
-
-  <!-- Expanded Plot & 144-Bin Data Inspector Modal -->
-  <div id="chart-modal" class="modal-backdrop" style="display: none;" role="dialog" aria-modal="true" aria-labelledby="inspector-title">
-    <div class="modal-sheet modal-wide">
-      <div class="modal-header">
-        <div>
-          <h2 id="inspector-title">24-Hour Time-Series Inspector</h2>
-          <p id="inspector-subtitle" class="modal-sub">Hover over the chart to inspect exact 10-minute values; click any point or row to sync the map.</p>
-        </div>
-        <div class="modal-header-controls">
-          <select id="inspector-entity-select" class="select-input select-compact" style="display: none;"></select>
-          <div class="segmented segmented-compact" id="inspector-year-tabs">
-            <button class="seg-btn" data-iyr="2026" title="Partial 2026 traffic speeds (Jan–Apr 2026)">2026*</button>
-            <button class="seg-btn active" data-iyr="2024">2024</button>
-            <button class="seg-btn" data-iyr="2019">2019</button>
-          </div>
-          <button id="btn-download-csv" class="chip-btn chip-accent" title="Export 144-bin data as CSV">&#8681; CSV</button>
-          <button id="btn-close-chart-modal" class="icon-btn" title="Close (Esc)">&times;</button>
-        </div>
-      </div>
-
-      <div class="inspector-toolbar">
-        <div class="pill-group" id="inspector-chart-views"></div>
-        <div id="inspector-hover-readout" class="hover-readout">Move cursor across chart to inspect exact 10-min values</div>
-      </div>
-
-      <div class="expanded-chart-wrap">
-        <canvas id="expanded-canvas" width="960" height="330"></canvas>
-        <div id="expanded-legend" class="chart-legend expanded-legend"></div>
-      </div>
-
-      <div class="table-section">
-        <div class="table-toolbar">
-          <div class="pill-group" id="table-window-filters">
-            <button class="chip-btn active" data-win="all">All 24h (144)</button>
-            <button class="chip-btn" data-win="am">AM Rush (07–09)</button>
-            <button class="chip-btn" data-win="mid">Midday (10–14)</button>
-            <button class="chip-btn" data-win="pm">PM Rush (16–18)</button>
-            <button class="chip-btn" data-win="night">Overnight (00–05)</button>
-          </div>
-          <span id="table-summary-note" class="muted">Click any row to seek map time</span>
-        </div>
-        <div class="table-scroll">
-          <table class="data-table" id="inspector-table">
-            <thead id="inspector-thead"></thead>
-            <tbody id="inspector-tbody"></tbody>
-          </table>
-        </div>
-      </div>
-    </div>
-  </div>
 
   <!-- Help & Documentation Modal -->
   <div id="help-modal" class="modal-backdrop" style="display: none;" role="dialog" aria-modal="true" aria-labelledby="help-modal-title">
@@ -265,9 +218,9 @@
             <li><strong>Corridors (11 Major Arterials):</strong> 530 directional segments rendered side-by-side by travel direction (<code>NB/SB</code>, <code>EB/WB</code>, <code>NW/SE</code>), colored by live speed drop % and width-scaled by directional commuter demand. <strong>Click any corridor</strong> to compare both directions.</li>
           </ul>
 
-          <h3>Expanded Time-Series Inspector</h3>
+          <h3>24-Hour Diurnal Chart</h3>
           <p>
-            Click <strong>&#x2922; Inspect</strong> (or click directly on the right-hand chart, or press <kbd>E</kbd>) to open the full-width chart &amp; 144-bin data table. Hover to read exact values at any 10-minute bin, click any point or table row to jump the map to that time, switch comparison views (e.g., 2024 vs. 2019 mph or earnings tiers), and export the table via <strong>&#8681; CSV</strong>.
+            Click or tap anywhere along the 24-hour chart in the Analytics drawer to jump the map directly to that 10-minute bin. Both panels can be collapsed to keep the map unobstructed on smaller screens.
           </p>
 
           <h3>Keyboard Shortcuts</h3>
@@ -275,7 +228,6 @@
             <div><kbd>Space</kbd> Play / Pause 24h animation</div>
             <div><kbd>&larr;</kbd> / <kbd>&rarr;</kbd> Step &minus;10 / +10 minutes</div>
             <div><kbd>1</kbd> <kbd>2</kbd> <kbd>3</kbd> Switch H3 / Regions / Corridors</div>
-            <div><kbd>E</kbd> Expand chart &amp; data inspector</div>
             <div><kbd>?</kbd> Open / close this guide</div>
             <div><kbd>Esc</kbd> Close open modal</div>
           </div>
