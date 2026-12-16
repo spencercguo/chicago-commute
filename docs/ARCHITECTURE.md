@@ -2,92 +2,108 @@
 
 ## 1. System Overview
 
-This project builds a local, reproducible analytics pipeline that models 24-hour Chicago commuter dynamics from public federal datasets and correlates them with empirical arterial traffic speeds collected by the City of Chicago.
+This project is a local, reproducible analytics pipeline that models 24-hour Chicago commuter dynamics from public federal datasets and correlates them with empirical arterial traffic speeds collected by the City of Chicago.
 
-Unlike a pre-baked WebGL demo (such as GeoPanda Maps), this architecture preserves **relational origin–destination (OD) structure**, **demographic/economic dimensions**, and **multi-year snapshots** in local Parquet/DuckDB tables so we can run arbitrary spatial-temporal queries and exploratory visualizations.
+Unlike a pre-baked WebGL demo (such as GeoPanda Maps), this architecture preserves **relational origin–destination (OD) structure**, **demographic/economic dimensions**, **directional corridor exposure**, and **multi-year snapshots (`2019` vs. `2024`)** in local Parquet/DuckDB tables so we can run arbitrary spatial-temporal queries, reactive notebooks, and 60fps interactive maps.
 
 ```mermaid
 flowchart TD
     subgraph Sources["External Public Data"]
         LODES["Census LEHD LODES 8<br/>(IL, IN, WI — 2019, 2024)"]
-        ACS["Census ACS 5-Year<br/>(B08301, B08302, B08303)"]
-        ATUS["BLS ATUS<br/>(Work Shift Duration)"]
-        TIGER["Census TIGER/Line<br/>(2020 Blocks, Tracts, Roads)"]
+        ACS["Census ACS 5-Year Summary Files<br/>(B08301, B08302, B08303)"]
+        ATUS["BLS ATUS<br/>(Weekday Work Shift Duration)"]
         CHI["Chicago Data Portal<br/>(Traffic Tracker: Regions & Segments)"]
     end
 
     subgraph Pipeline["Local DuckDB + Python Pipeline (src/chicago_commute)"]
         RAW["data/raw/<br/>Original CSV.gz, ZIP, JSON"]
         INTERIM["data/interim/<br/>Cleaned Parquet + Spatial Joins"]
-        MODEL["24h Workday Simulator<br/>(10-min bins: Home / Transit / Work)"]
-        CORR["Traffic-Commute Joiner<br/>(Region, H3, Corridor Alignment)"]
-        PROC["data/processed/<br/>Analytics-Ready Parquet & DuckDB"]
+        MODEL["24h Workday Simulator (workday.py)<br/>1-min FFT -> 144 10-min Bins"]
+        CORR["Traffic-Commute Joiners<br/>29 Regions (traffic_correlation.py)<br/>11 Directional Corridors (corridors.py)"]
+        DIFF["Multi-Year Diff (multiyear.py)<br/>2019 -> 2024 Spatial & Demographic"]
+        PROC["data/processed/<br/>Analytics-Ready Parquet & JSON"]
+        EXPORT["Web Exporter (export_web.py)<br/>web/data/ JSON + Int32Array .bin"]
     end
 
     subgraph Viz["Exploratory Analysis & Visualization"]
-        MARIMO["Marimo Notebooks<br/>(Altair + PyDeck + DuckDB SQL)"]
-        WEB["Optional HTML/JS Explorer<br/>(MapLibre GL + deck.gl)"]
+        MARIMO["3 Marimo Notebooks (notebooks/)<br/>Altair + PyDeck + DuckDB SQL"]
+        WEB["Standalone HTML/JS Explorer (web/)<br/>MapLibre GL JS + deck.gl (60fps)"]
     end
 
-    LODES & ACS & ATUS & TIGER & CHI --> RAW
+    LODES & ACS & ATUS & CHI --> RAW
     RAW --> INTERIM
     INTERIM --> MODEL
     INTERIM --> CORR
     MODEL --> CORR
-    MODEL & CORR --> PROC
+    MODEL & CORR --> DIFF
+    MODEL & CORR & DIFF --> PROC
     PROC --> MARIMO
-    PROC --> WEB
+    PROC --> EXPORT --> WEB
 ```
 
 ---
 
-## 2. Storage & Compute Layer
+## 2. Storage, Compute & Module Layout
 
-* **Engine:** **DuckDB** (in-process SQL + `spatial` extension) paired with **Polars / GeoPandas** for tabular and geometric operations.
-* **Format:** Partitioned **Apache Parquet** across three tiers in `data/` (gitignored):
-  * `data/raw/` — Immutable downloads directly from Census, BLS, and Chicago Data Portal.
-  * `data/interim/` — Typed, filtered, and geocoded Parquet tables (e.g., Chicago-metro LODES OD with lat/lon & H3 indices, cleaned traffic speed observations).
-  * `data/processed/` — Modeled 10-minute commuter grids, region-level time series, multi-year diffs, and commute-vs-speed correlation tables.
-* **Spatial Domain:** Default study bounding box matches the Greater Chicago commuter shed (~`190 km × 190 km` centered at `41.85°N, -87.75°W`, spanning Cook, DuPage, Lake, Will, Kane, McHenry, Kendall, plus NW Indiana and SE Wisconsin). Traffic-speed correlation focuses on the City of Chicago footprint (29 Traffic Regions + ~1,250 arterial segments).
+* **Engine:** **DuckDB** (in-process SQL + `spatial` extension) paired with **NumPy / SciPy / Pandas / GeoPandas / H3**.
+* **Storage Tiers (`data/`, gitignored):**
+  * `data/raw/` — Immutable downloads directly from Census LEHD, Census ACS Summary Files, and Chicago Data Portal.
+  * `data/interim/` — Typed, filtered, and geocoded Parquet tables (`od_metro_raw_{yr}`, `acs_commute_{tract,county}_{yr}`, `traffic_regions`, `traffic_segments`, `traffic_region_diurnal_{yr}`, `traffic_segment_diurnal_{yr}`, `traffic_corridor_diurnal_{yr}`).
+  * `data/processed/` — Cleaned OD (`od_clean_{yr}`), 10-minute modeled workday grids (`metro_diurnal_summary_{yr}`, `h3_r7_workday_{yr}`, `region_workday_{yr}`), region & corridor correlation tables, directional asymmetry tables, segment summaries, and 2019→2024 multi-year diffs.
+  * `web/data/` — Compact browser-optimized JSON + packed binary `Int32Array` matrices (`~12.6 MB` total across both years) generated by `export_web.py`.
+* **Python Package (`src/chicago_commute/`):**
+  * `config.py` — Bounding boxes, metro county FIPS, dataset IDs, top 11 arterial corridors, and matched sample weeks.
+  * `ingest/lodes.py` — LODES 8 tri-state (`il`, `in`, `wi`) main + aux OD and crosswalk downloader & Parquet builder.
+  * `ingest/acs.py` — Keyless ACS 5-year (`B08301`–`B08303`) fetcher via `www2.census.gov` Summary Files.
+  * `ingest/chicago_traffic.py` — 29 Traffic Regions (`t2qc-9pjd`), Community Areas (`igwz-8jzy`), and full-year historical regional speeds (`kf7e-cur8`).
+  * `ingest/chicago_segments.py` — 1,257 arterial segment endpoints (`n4j6-wkkf`) and historical segment speeds across 11 corridors (`sxs8-h27x` for 2019, `4g9f-3jbs` for 2024).
+  * `model/cleaning.py` — Bbox clip, `120 km` distance filter, HQ concentration spike audit (`≥5,000` jobs/block), H3 res-7/8 + Traffic Region indexing, and ACS tract/county WFH scaling.
+  * `model/workday.py` — Exact 1-minute FFT circular convolution of departure time, commute duration, and shift length, averaged to 144 ten-minute bins.
+  * `model/traffic_correlation.py` — 29-region spatial-temporal join, diurnal & cross-sectional correlations, and `±60 min` rush-hour lag analysis.
+  * `model/corridors.py` — Oriented corridor principal-axis fitting, vectorized OD slab-clipping, directional AM↔PM reversal validation, segment-level demand attribution, and 2019→2024 corridor diffs.
+  * `model/multiyear.py` — 2019 vs. 2024 spatial (CBD vs. City vs. Suburbs, H3, 29 Regions) and demographic (`SE01–03`, `SA01–03`, `SI01–03`) shift analysis.
+  * `export_web.py` & `cli.py` — Compact web asset exporter and unified `chicago-commute` CLI (including `serve-web`).
+* **Spatial Domain:** Greater Chicago commuter shed (`190 km × 190 km` centered at `41.85°N, -87.75°W`: Cook, DuPage, Lake, Will, Kane, McHenry, Kendall + fringe IL, NW Indiana, and SE Wisconsin). Traffic correlation covers the City of Chicago's 29 Traffic Regions and 11 major arterial corridors (530 bidirectional segments).
 
 ---
 
 ## 3. Core Analytical Models
 
-### A. 24-Hour Workday Commuter Model
-LODES provides static home-block (`h_geocode`) → work-block (`w_geocode`) job counts with no timestamps. We synthesize a 144-step (10-minute resolution) workday profile:
-1. **Home-tract timing profile:** From ACS 5-year estimates (`B08302` departure time, `B08303` travel time, `B08301` mode & work-from-home share).
-2. **Work shift duration:** From BLS ATUS full-time and part-time workday length distributions.
-3. **State probabilities per 10-min bin:** For each home tract (and optionally distance band), compute $P(\text{home}, t)$, $P(\text{in\_transit}, t)$, and $P(\text{work}, t)$ by convolving departure time, commute duration, and shift length.
-4. **Artifact cleaning:**
-   * Filter extreme-distance OD pairs (e.g., >120 km one-way) that represent remote payroll or clerical reporting.
-   * Detect and flag/adjust single-block HQ concentration spikes where distributed workforces are reported at one office address.
-   * Scale out work-from-home (WFH) share from ACS `B08301` when estimating *physical* commuters (crucial for 2019 vs. 2024 comparisons!).
+### A. 24-Hour Workday Commuter Model (`model/workday.py`)
+LODES provides static home-block (`h_geocode`) → work-block (`w_geocode`) job counts with no timestamps. We synthesize a 144-step (10-minute resolution) workday state profile:
+1. **Home-tract timing profile:** ACS 5-year `B08302` (14 departure-time bins) and `B08303` (12 travel-time bins), with county and metro fallbacks for zero-population tracts.
+2. **Work shift duration:** BLS ATUS weekday workplace-presence mixture (`79%` full-time $\mu = 8.6\text{h}, \sigma = 70\text{m}$ + `21%` part-time $\mu = 4.5\text{h}, \sigma = 80\text{m}$, truncated to `[1h, 14h]`, overall mean `7.75h`).
+3. **Exact 1-minute FFT circular convolution:** Computes $P(\text{home}, t)$, $P(\text{in\_transit\_to\_work}, t)$, $P(\text{at\_work}, t)$, and $P(\text{in\_transit\_to\_home}, t)$ over 1,440 minutes (strict probability conservation $= 1.0$) and averages to 144 ten-minute bins.
+4. **Artifact cleaning (`model/cleaning.py`):**
+   * Clips to the `190 km × 190 km` metro box and removes extreme one-way commutes `> 120 km` (remote/payroll artifacts).
+   * Logs single-block HQ concentration spikes (`≥ 5,000` jobs/block) transparently in JSON audits.
+   * Scales out home-tract WFH share from ACS `B08301` (`5.0%` in 2019 → `17.1%` in 2024) to isolate *physical* commuters (`4.22M` in 2019 → `3.71M` in 2024).
 
-### B. Multi-Year & Demographic Slicing
-Every LODES OD record carries built-in segment counts that are preserved through the pipeline:
-* **Years:** `2019` (pre-COVID baseline) vs. `2024` (latest LODES 8; optionally intermediate years `2020–2023`).
+### B. Multi-Year & Demographic Slicing (`model/multiyear.py`)
+Preserves all LODES demographic dimensions across `2019` (pre-COVID) and `2024` (post-COVID):
 * **Earnings (`SE01–SE03`):** ≤$1,250/mo, $1,251–$3,333/mo, >$3,333/mo.
 * **Age (`SA01–SA03`):** ≤29, 30–54, ≥55.
 * **Industry (`SI01–SI03`):** Goods Producing, Trade/Transportation/Utilities, All Other Services.
+* **Work Zones:** Central Business District (Loop / Near North / Lakefront), Rest of City of Chicago (26 regions), and Suburban Metro.
 
 ### C. Commuter-to-Traffic Speed Correlation
-Chicago Traffic Tracker data measures arterial (non-freeway) speeds every 10 minutes via CTA bus GPS traces. We correlate commuter flows with traffic speeds at two complementary granularities:
-1. **Region Level (29 Chicago Traffic Regions — Primary):**
-   * *Why start here:* Individual half-mile arterial segments are noisy (signals, bus stops, incidents), whereas the 29 regions average across ~2–3 community areas and provide stable 10-minute time series.
-   * *Join:* Map LODES home/work blocks and straight-line/corridor pass-through flows into the 29 Traffic Region polygons.
-   * *Metrics:* Compare simulated *in-transit* / *inbound-to-work* / *outbound-to-home* commuter flux per region and 10-minute bin against weekday average arterial speed (and speed drop relative to overnight free-flow speed).
-2. **Segment / Corridor Level (~1,250 Arterial Segments — Secondary):**
-   * *Join:* Aggregate segment speeds along major arterial corridors (e.g., Western Ave, Ashland Ave, Lake Shore / Michigan, Roosevelt, Cicero) by direction (`NB`/`SB`/`EB`/`WB`).
-   * *Metrics:* Correlate directional peak-hour speed drops against directional OD commuter demand (using either straight-line corridor buffers or an optional OSM shortest-path routing step).
+Chicago Traffic Tracker measures arterial (non-freeway) speeds every 10 minutes via CTA bus GPS traces. Following **ADR-005**, we normalize each region and segment against its overnight free-flow baseline (`01:00–04:00` median, falling back to `p95`) to compute `% speed drop` and `travel time index`:
+1. **Region Level — 29 Chicago Traffic Regions (`model/traffic_correlation.py`):**
+   * 1:1 join of 144-bin commuter flux (home-departing, work-arriving, deduplicated intra-region trips, car vs. transit weighted) to clean weekday regional arterial speed profiles (`kf7e-cur8`).
+   * Validated citywide diurnal Spearman $\rho = 0.85$ (2024) / $0.86$ (2019) with a `+30 min` rush-hour congestion lag, and 29-region cross-sectional PM peak $r = 0.73\text{–}0.80$.
+2. **Segment / Directional Corridor Level — 11 Major Arterials (`model/corridors.py`):**
+   * Fits oriented principal axes to 11 major corridors (`Western`, `Ashland`, `Cicero`, `Halsted`, `Pulaski`, `Lake Shore Dr`, `Roosevelt`, `North`, `Irving Park`, `Milwaukee`, `Michigan` — 530 bidirectional segments).
+   * Uses exact planar slab clipping (`±2.0 km` strip, `±2.6 km` for Lake Shore Dr, `≤ 35°` directional alignment) to route LODES OD trips onto each corridor in their AM travel direction and opposite PM return direction.
+   * **Directional Reversal Validation:** 10 of 11 corridors match the exact AM↔PM directional congestion reversal sign in both **2024** ($r = 0.711, p = 0.014$) and **2019** ($r = 0.688, p = 0.019$); DuSable Lake Shore Drive NB reaches $r = 0.901$ across the 24-hour diurnal cycle.
 
 ---
 
-## 4. Visualization Strategy
+## 4. Visualization & Exploration Layer
 
-1. **Primary — Marimo Notebooks (`notebooks/`):**
-   * Reactive Python notebooks with DuckDB queries directly over `data/processed/*.parquet`.
-   * **Altair** for time-of-day curves, scatter/regression plots (commuter flux vs. speed drop), and 2019 vs. 2024 small multiples.
-   * **PyDeck** (`HexagonLayer`, `PolygonLayer`, `PathLayer`, `ArcLayer`) for interactive 2D/3D choropleths, H3 grids, and directional OD arcs with time-of-day sliders.
-2. **Secondary — Lightweight HTML/JS (`web/`):**
-   * If we want smoother 60fps time-scrubbing or shareable static views, export compact GeoJSON / Arrow / JSON summaries from `data/processed/` and render with **MapLibre GL JS + deck.gl** in a single-file or minimal Vite app.
+1. **Marimo Reactive Notebooks (`notebooks/`):**
+   * [01_commuter_explorer.py](../notebooks/01_commuter_explorer.py) — Metro 24h workday curves, H3 res-7 PyDeck time-of-day map, and demographic breakdown.
+   * [02_traffic_correlation.py](../notebooks/02_traffic_correlation.py) — 29-region commuter-vs-speed overlays, lag cross-correlation, choropleths, and 2019→2024 shifts.
+   * [03_corridor_analysis.py](../notebooks/03_corridor_analysis.py) — 11 directional arterial corridors, AM↔PM reversal scatter, PyDeck offset segment map, and 2019→2024 corridor diffs.
+2. **Standalone 60fps HTML/JS Explorer (`web/`):**
+   * Zero-build **MapLibre GL JS + deck.gl** app (`index.html`, `styles.css`, `app.js`) served via `uv run chicago-commute serve-web`.
+   * Features 3 switchable layers (`H3 Pulse`, `29 Regions`, `Corridors`), `2024 / 2019 / 19→24 Diff` toggle, 60fps time-of-day animation, built-in **Help & Methodology Guide modal**, collapsible analytics panel, and an **Expandable Time-Series Plot & 144-bin Data Inspector** with hover crosshair, click-to-seek, series toggles, and CSV export.

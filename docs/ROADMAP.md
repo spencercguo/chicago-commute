@@ -29,14 +29,14 @@
 - [x] Validate aggregate curves (`home` / `in transit` / `at work`) against GeoPanda's Chicago totals (3.71M physical commuters in 2024; 4.22M in 2019)
 - [x] Add interactive time-of-day slider in Marimo + PyDeck
 
-### M3 — Traffic Speed Correlation *(Region-Level Completed; Segment Drilldown Next)*
+### M3 — Traffic Speed Correlation *(Completed)*
 - [x] Identify and download Chicago Traffic Tracker **Historical Congestion Estimates** (Region `kf7e-cur8` + Region boxes `t2qc-9pjd` + Community Areas `igwz-8jzy`)
 - [x] Compute clean weekday diurnal speed curves (filtering `<= 0` missing probes, weekends, holidays) and relative speed-drop metrics
 - [x] Join to commuter flows at the 29-region level and test correlation hypotheses (citywide ρ=0.85, +30 min rush lag, 29-region PM r=0.73–0.80)
-- [ ] Drill down into top arterial corridors (segment-level directional analysis using `sxs8-h27x` & `4g9f-3jbs`)
+- [x] Drill down into top arterial corridors (segment-level directional analysis across 11 major corridors / 530 segments using `sxs8-h27x`, `4g9f-3jbs` & `n4j6-wkkf` — 10/11 AM↔PM reversal match, r=0.711)
 
-### M4 — Multi-Year (2019 vs. 2024) & Slicing Analysis *(Core Completed; Optional Web Explorer Pending)*
+### M4 — Multi-Year (2019 vs. 2024) & Slicing Analysis *(Completed)*
 - [x] Ingest 2019 LODES + 2015–2019 ACS + 2019 Traffic Tracker slice
 - [x] Compare pre- vs. post-COVID spatial shifts (CBD physical commuters -15.1% vs. suburbs -11.3%, WFH 5.0%→17.1%, earnings/age/industry slicing)
-- [x] Correlate 2019→2024 commuter changes against 2019→2024 arterial speed changes by region
-- [ ] Optionally export processed slices for a lightweight HTML/JS map view (`web/`)
+- [x] Correlate 2019→2024 commuter changes against 2019→2024 arterial speed changes by region and directional corridor
+- [x] Export compact processed slices for a lightweight MapLibre GL + deck.gl HTML/JS explorer (`web/`)
