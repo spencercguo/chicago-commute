@@ -24,8 +24,10 @@ from scipy import stats
 from chicago_commute.config import (
     DATA_INTERIM,
     DATA_PROCESSED,
-    DEFAULT_YEARS,
+    DEFAULT_TRAFFIC_YEARS,
     TOP_ARTERIAL_CORRIDORS,
+    TRAFFIC_YEAR_META,
+    demand_year_for_traffic_year,
 )
 
 logger = logging.getLogger(__name__)
@@ -253,10 +255,12 @@ def _safe_corr(x: np.ndarray, y: np.ndarray) -> tuple[float, float, float, float
 def run_corridor_analysis_year(year: int, force: bool = False) -> dict[str, Path]:
     """Compute directional corridor commuter flux and correlate against Chicago Traffic Tracker speeds."""
     DATA_PROCESSED.mkdir(parents=True, exist_ok=True)
+    demand_year = demand_year_for_traffic_year(year)
+    year_meta = TRAFFIC_YEAR_META.get(year, {})
 
-    od_path = DATA_PROCESSED / f"od_clean_{year}.parquet"
-    tract_prof_path = DATA_PROCESSED / f"tract_workday_profiles_{year}.parquet"
-    acs_county_path = DATA_INTERIM / "acs" / f"acs_commute_county_{year}.parquet"
+    od_path = DATA_PROCESSED / f"od_clean_{demand_year}.parquet"
+    tract_prof_path = DATA_PROCESSED / f"tract_workday_profiles_{demand_year}.parquet"
+    acs_county_path = DATA_INTERIM / "acs" / f"acs_commute_county_{demand_year}.parquet"
     seg_meta_path = DATA_INTERIM / "chicago_traffic" / "traffic_segments.parquet"
     seg_diurnal_path = DATA_INTERIM / "chicago_traffic" / f"traffic_segment_diurnal_{year}.parquet"
     corr_diurnal_path = DATA_INTERIM / "chicago_traffic" / f"traffic_corridor_diurnal_{year}.parquet"
@@ -575,9 +579,10 @@ def run_corridor_analysis_year(year: int, force: bool = False) -> dict[str, Path
 
             best_lag_min = 0
             best_lag_r = pr
-            if len(grp) == 144:
-                flux_v = grp["directional_flux"].to_numpy(dtype=np.float64)
-                drop_v = grp["speed_drop_pct"].to_numpy(dtype=np.float64)
+            if len(grp) >= 96:
+                g144 = grp.set_index("time_bin").reindex(range(144))
+                flux_v = g144["directional_flux"].to_numpy(dtype=np.float64)
+                drop_v = g144["speed_drop_pct"].to_numpy(dtype=np.float64)
                 best_val = -2.0
                 for lag_bins in range(-6, 7):
                     r_l, _, _, _ = _safe_corr(flux_v, np.roll(drop_v, -lag_bins))
@@ -757,6 +762,9 @@ def run_corridor_analysis_year(year: int, force: bool = False) -> dict[str, Path
 
         report: dict[str, Any] = {
             "year": year,
+            "demand_year": demand_year,
+            "is_partial_year": bool(year_meta.get("partial", False)),
+            "coverage": str(year_meta.get("coverage", year)),
             "n_corridors": int(summary_df["street"].nunique()),
             "n_corridor_directions": len(summary_df),
             "n_segments_analyzed": len(seg_summary_df),
@@ -890,13 +898,15 @@ def run_corridor_multiyear_diff(
     return out_paths
 
 
-def run_corridor_pipeline(years: tuple[int, ...] = DEFAULT_YEARS, force: bool = False) -> dict[str, Any]:
-    """Run directional corridor analysis for all requested years plus 2019->2024 diff if both present."""
+def run_corridor_pipeline(years: tuple[int, ...] = DEFAULT_TRAFFIC_YEARS, force: bool = False) -> dict[str, Any]:
+    """Run directional corridor analysis for all requested years plus multi-year diffs when pairs are present."""
     results: dict[str, Any] = {
         "years": {yr: run_corridor_analysis_year(year=yr, force=force) for yr in years},
     }
     if 2019 in years and 2024 in years:
         results["diff"] = run_corridor_multiyear_diff(base_year=2019, target_year=2024, force=force)
+    if 2024 in years and 2026 in years:
+        results["diff_2024_2026"] = run_corridor_multiyear_diff(base_year=2024, target_year=2026, force=force)
     return results
 
 

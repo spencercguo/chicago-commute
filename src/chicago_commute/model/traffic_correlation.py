@@ -12,7 +12,13 @@ import numpy as np
 import pandas as pd
 from scipy import stats
 
-from chicago_commute.config import DATA_INTERIM, DATA_PROCESSED, DEFAULT_YEARS
+from chicago_commute.config import (
+    DATA_INTERIM,
+    DATA_PROCESSED,
+    DEFAULT_TRAFFIC_YEARS,
+    TRAFFIC_YEAR_META,
+    demand_year_for_traffic_year,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -31,7 +37,10 @@ def _safe_corr(x: np.ndarray, y: np.ndarray) -> tuple[float, float, float, float
 def run_traffic_correlation(year: int, force: bool = False) -> dict[str, Path]:
     """Join 29 Chicago Traffic Region commuter curves to weekday arterial speed profiles."""
     DATA_PROCESSED.mkdir(parents=True, exist_ok=True)
-    reg_commute_path = DATA_PROCESSED / f"region_workday_{year}.parquet"
+    demand_year = demand_year_for_traffic_year(year)
+    year_meta = TRAFFIC_YEAR_META.get(year, {})
+    is_partial = bool(year_meta.get("partial", False))
+    reg_commute_path = DATA_PROCESSED / f"region_workday_{demand_year}.parquet"
     reg_traffic_path = DATA_INTERIM / "chicago_traffic" / f"traffic_region_diurnal_{year}.parquet"
 
     for p in (reg_commute_path, reg_traffic_path):
@@ -54,7 +63,7 @@ def run_traffic_correlation(year: int, force: bool = False) -> dict[str, Path]:
         joined_df = con.execute(
             f"""
             SELECT
-                c.year,
+                {year}::SMALLINT AS year,
                 c.region_id,
                 c.region,
                 c.area_km2,
@@ -104,10 +113,11 @@ def run_traffic_correlation(year: int, force: bool = False) -> dict[str, Path]:
         reg_rows: list[dict[str, Any]] = []
         lag_rows: list[dict[str, Any]] = []
 
+        min_bin_obs = 10 if is_partial else 20
         for reg_id, grp in joined_df.groupby("region_id", sort=True):
             grp = grp.sort_values("time_bin")
-            # Focus on well-observed bins (n_obs >= 20)
-            obs = grp[grp["n_obs"] >= 20]
+            # Focus on well-observed bins (n_obs >= 20 for full years, >= 10 for partial years)
+            obs = grp[grp["n_obs"] >= min_bin_obs]
             day = obs[(obs["time_bin"] >= 30) & (obs["time_bin"] <= 132)]  # 05:00 - 22:00
 
             pr_flux, pp_flux, sr_flux, _ = _safe_corr(obs["commuter_flux_total"].to_numpy(), obs["speed_drop_pct"].to_numpy())
@@ -115,12 +125,13 @@ def run_traffic_correlation(year: int, force: bool = False) -> dict[str, Path]:
             pr_work, _, _, _ = _safe_corr(obs["at_work"].to_numpy(), obs["speed_drop_pct"].to_numpy())
             pr_car, _, _, _ = _safe_corr(obs["car_commuter_flux"].to_numpy(), obs["speed_drop_pct"].to_numpy())
 
-            # Lag cross-correlation over full 144-bin circular day (only if all 144 bins exist)
+            # Lag cross-correlation over full 144-bin circular day (reindexed to 0..143; _safe_corr masks NaN gaps)
             best_lag_min = 0
             best_lag_r = pr_flux
-            if len(grp) == 144:
-                flux_arr = grp["commuter_flux_total"].to_numpy(dtype=np.float64)
-                drop_arr = grp["speed_drop_pct"].to_numpy(dtype=np.float64)
+            if len(grp) >= 96:
+                g144 = grp.set_index("time_bin").reindex(range(144))
+                flux_arr = g144["commuter_flux_total"].to_numpy(dtype=np.float64)
+                drop_arr = g144["speed_drop_pct"].to_numpy(dtype=np.float64)
                 best_r_val = -2.0
                 for lag_bins in range(-6, 7):
                     # Shift speed_drop backwards by lag_bins -> correlates flux(t) with speed_drop(t + lag_bins)
@@ -220,21 +231,24 @@ def run_traffic_correlation(year: int, force: bool = False) -> dict[str, Path]:
             reg_summary_df["am_speed_drop_pct"].to_numpy(),
         )
 
-        # Citywide optimal lag
+        # Citywide optimal lag (reindexed to 0..143 so overnight missing bins don't skip lag computation)
         best_city_lag = None
-        if len(city_diurnal) == 144:
+        if len(city_diurnal) >= 96:
+            c144 = city_diurnal.set_index("time_bin").reindex(range(144))
+            c_flux = c144["commuter_flux_total"].to_numpy(dtype=np.float64)
+            c_drop = c144["mean_speed_drop_pct"].to_numpy(dtype=np.float64)
             best_val = -2.0
             for lag_bins in range(-6, 7):
-                r_l, _, _, _ = _safe_corr(
-                    city_diurnal["commuter_flux_total"].to_numpy(),
-                    np.roll(city_diurnal["mean_speed_drop_pct"].to_numpy(), -lag_bins),
-                )
+                r_l, _, _, _ = _safe_corr(c_flux, np.roll(c_drop, -lag_bins))
                 if np.isfinite(r_l) and r_l > best_val:
                     best_val = r_l
                     best_city_lag = {"lag_minutes": lag_bins * 10, "pearson_r": round(r_l, 4)}
 
         report: dict[str, Any] = {
             "year": year,
+            "demand_year": demand_year,
+            "is_partial_year": is_partial,
+            "coverage": str(year_meta.get("coverage", year)),
             "n_regions_matched": int(reg_summary_df["region_id"].nunique()),
             "citywide_diurnal": {
                 "commuter_flux_vs_speed_drop": {
@@ -289,7 +303,10 @@ def run_traffic_correlation(year: int, force: bool = False) -> dict[str, Path]:
     return out_paths
 
 
-def run_traffic_correlation_pipeline(years: tuple[int, ...] = DEFAULT_YEARS, force: bool = False) -> dict[int, dict[str, Path]]:
+def run_traffic_correlation_pipeline(
+    years: tuple[int, ...] = DEFAULT_TRAFFIC_YEARS,
+    force: bool = False,
+) -> dict[int, dict[str, Path]]:
     """Run traffic correlation for all requested years."""
     return {yr: run_traffic_correlation(year=yr, force=force) for yr in years}
 
