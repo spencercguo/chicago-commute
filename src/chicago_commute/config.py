@@ -17,7 +17,51 @@ DATA_PROCESSED = DATA_DIR / "processed"
 
 # Default analysis years (pre-COVID baseline vs. latest LODES 8)
 DEFAULT_YEARS: tuple[int, ...] = (2024, 2019)
+# Traffic Tracker years (includes partial 2026 Jan-Apr data before the Aug 6, 2026 feed deprecation)
+DEFAULT_TRAFFIC_YEARS: tuple[int, ...] = (2026, 2024, 2019)
+# Latest available LODES/ACS commuter demand year paired with each traffic year
+TRAFFIC_DEMAND_BASE_YEAR: dict[int, int] = {
+    2019: 2019,
+    2024: 2024,
+    2026: 2024,
+}
+# Available months per year for historical regional speed downloads (defaults to 1..12)
+TRAFFIC_REGION_MONTHS: dict[int, tuple[int, ...]] = {
+    2026: (1, 2, 3, 4),
+}
+# Human-readable vintage coverage metadata for reports, notebooks, and the web explorer
+TRAFFIC_YEAR_META: dict[int, dict[str, object]] = {
+    2019: {
+        "label": "2019",
+        "demand_year": 2019,
+        "partial": False,
+        "coverage": "Jan–Dec 2019 (full year)",
+        "segment_dataset": "sxs8-h27x",
+        "region_dataset": "kf7e-cur8",
+    },
+    2024: {
+        "label": "2024",
+        "demand_year": 2024,
+        "partial": False,
+        "coverage": "Jan–Dec 2024 (Apr–May outage)",
+        "segment_dataset": "4g9f-3jbs",
+        "region_dataset": "kf7e-cur8",
+    },
+    2026: {
+        "label": "2026*",
+        "demand_year": 2024,
+        "partial": True,
+        "coverage": "Jan–Apr 2026 (final data 2026-04-30; deprecated 2026-08-06)",
+        "segment_dataset": "4g9f-3jbs",
+        "region_dataset": "kf7e-cur8",
+    },
+}
 LODES_STATES: tuple[str, ...] = ("il", "in", "wi")
+
+
+def demand_year_for_traffic_year(year: int) -> int:
+    """Return the LODES/ACS commuter demand year paired with a given traffic year."""
+    return TRAFFIC_DEMAND_BASE_YEAR.get(year, year)
 
 
 @dataclass(frozen=True)
@@ -117,9 +161,9 @@ TOP_ARTERIAL_CORRIDORS: tuple[str, ...] = (
     "Michigan",
 )
 
-# 3 seasonally matched non-holiday Mon-Fri workweeks per year (Jul, Sep, Oct = 15 clean weekdays/year)
-# Matched across both sxs8-h27x (2019) and 4g9f-3jbs (2024, which begins mid-2024 after the Apr-May outage),
-# ensuring apples-to-apples 2019 vs 2024 comparison with ~750k valid segment observations per year.
+# 3 clean non-holiday Mon-Fri workweeks per year (15 clean weekdays/year, ~750k valid segment obs/year):
+# - 2019 & 2024 are seasonally matched (Jul, Sep, Oct) across sxs8-h27x and 4g9f-3jbs (which begins mid-2024).
+# - 2026 spans the partial pre-deprecation window (Feb, Mar, Apr 2026; feed ends 2026-04-30, deprecated 2026-08-06).
 SEGMENT_SAMPLE_WEEKS: dict[int, tuple[tuple[str, str], ...]] = {
     2019: (
         ("2019-07-15", "2019-07-20"),
@@ -130,6 +174,11 @@ SEGMENT_SAMPLE_WEEKS: dict[int, tuple[tuple[str, str], ...]] = {
         ("2024-07-15", "2024-07-20"),
         ("2024-09-16", "2024-09-21"),
         ("2024-10-07", "2024-10-12"),
+    ),
+    2026: (
+        ("2026-02-09", "2026-02-14"),
+        ("2026-03-16", "2026-03-21"),
+        ("2026-04-20", "2026-04-25"),
     ),
 }
 

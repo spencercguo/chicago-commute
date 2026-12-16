@@ -18,7 +18,7 @@ from shapely.geometry import LineString
 from chicago_commute.config import (
     CHICAGO_DATASETS,
     CHICAGO_PORTAL_BASE_URL,
-    DEFAULT_YEARS,
+    DEFAULT_TRAFFIC_YEARS,
     SEGMENT_SAMPLE_WEEKS,
     TOP_ARTERIAL_CORRIDORS,
 )
@@ -521,7 +521,7 @@ def compute_segment_and_corridor_diurnal_profiles(year: int, force: bool = False
 
 
 def run_segment_ingestion_pipeline(
-    years: tuple[int, ...] = DEFAULT_YEARS,
+    years: tuple[int, ...] = DEFAULT_TRAFFIC_YEARS,
     force: bool = False,
 ) -> dict[str, Any]:
     """Download segment metadata and build 10-min weekday diurnal profiles for all requested years."""

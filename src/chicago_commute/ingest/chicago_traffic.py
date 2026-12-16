@@ -16,6 +16,7 @@ from chicago_commute.config import (
     CHICAGO_PORTAL_BASE_URL,
     DATA_INTERIM,
     DATA_RAW,
+    TRAFFIC_REGION_MONTHS,
 )
 
 logger = logging.getLogger(__name__)
@@ -32,6 +33,10 @@ US_HOLIDAYS: dict[int, set[str]] = {
     2024: {
         "2024-01-01", "2024-01-15", "2024-02-19", "2024-05-27", "2024-06-19",
         "2024-07-04", "2024-09-02", "2024-10-14", "2024-11-11", "2024-11-28", "2024-11-29", "2024-12-25",
+    },
+    2026: {
+        "2026-01-01", "2026-01-19", "2026-02-16", "2026-05-25", "2026-06-19",
+        "2026-07-03", "2026-09-07", "2026-10-12", "2026-11-11", "2026-11-26", "2026-11-27", "2026-12-25",
     },
 }
 
@@ -99,7 +104,7 @@ def download_traffic_regions_and_communities(force: bool = False) -> tuple[Path,
 
 def download_historical_region_speeds(
     year: int,
-    months: tuple[int, ...] = (1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12),
+    months: tuple[int, ...] | None = None,
     force: bool = False,
 ) -> Path:
     """Download weekday historical 10-min region speeds from kf7e-cur8 for a given year into Parquet.
@@ -116,6 +121,7 @@ def download_historical_region_speeds(
         logger.info("Using existing %s", out_parquet.name)
         return out_parquet
 
+    target_months = months or TRAFFIC_REGION_MONTHS.get(year, (1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12))
     ds_id = CHICAGO_DATASETS["traffic_region_2018_2026"]
     base_url = f"{CHICAGO_PORTAL_BASE_URL}/resource/{ds_id}.csv"
     year_dir = RAW_TRAFFIC_DIR / f"region_speeds_{year}"
@@ -123,11 +129,11 @@ def download_historical_region_speeds(
 
     csv_files: list[Path] = []
     with httpx.Client(timeout=180.0, follow_redirects=True) as client:
-        for m in months:
+        for m in target_months:
             dest = year_dir / f"kf7e-cur8_{year}_{m:02d}.csv"
-            csv_files.append(dest)
             if dest.exists() and dest.stat().st_size > 100 and not force:
                 logger.info("Using cached %s", dest.name)
+                csv_files.append(dest)
                 continue
 
             next_year = year + 1 if m == 12 else year
@@ -151,7 +157,14 @@ def download_historical_region_speeds(
                     for chunk in resp.iter_bytes(chunk_size=1024 * 256):
                         fh.write(chunk)
             part.replace(dest)
-            logger.info("Saved %s (%.1f MB)", dest.name, dest.stat().st_size / 1e6)
+            if dest.stat().st_size > 100:
+                csv_files.append(dest)
+                logger.info("Saved %s (%.1f MB)", dest.name, dest.stat().st_size / 1e6)
+            else:
+                logger.warning("Skipping empty month %d-%02d (%d bytes)", year, m, dest.stat().st_size)
+
+    if not csv_files:
+        raise RuntimeError(f"No valid regional speed CSV data downloaded for year={year}")
 
     # Convert all monthly CSVs to a single typed Parquet with exact 10-minute bin & weekday/holiday flags
     holidays = US_HOLIDAYS.get(year, set())
