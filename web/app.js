@@ -42,6 +42,7 @@
     leftCollapsed: isMobileViewport(),
     rightCollapsed: isMobileViewport(),
     helpOpen: false,
+    hoveredInfo: null,   // { object, x, y, mode }
     lastFrameMs: 0,
     frameAcc: 0,
   };
@@ -376,9 +377,24 @@
 
   // ---------- Hover Tooltip ----------
   function handleHover(info) {
+    if (info && info.object) {
+      state.hoveredInfo = {
+        object: info.object,
+        x: info.x,
+        y: info.y,
+        mode: state.mode,
+      };
+    } else {
+      state.hoveredInfo = null;
+    }
+    renderTooltip();
+  }
+
+  function renderTooltip() {
     const el = document.getElementById("tooltip");
+    const info = state.hoveredInfo;
     const mobilePanelOpen = isMobileViewport() && (!state.leftCollapsed || !state.rightCollapsed);
-    if (!info || !info.object || state.helpOpen || mobilePanelOpen) {
+    if (!info || !info.object || info.mode !== state.mode || state.helpOpen || mobilePanelOpen) {
       el.style.display = "none";
       return;
     }
@@ -846,6 +862,7 @@
 
   function openHelpModal() {
     state.helpOpen = true;
+    state.hoveredInfo = null;
     document.getElementById("tooltip").style.display = "none";
     document.getElementById("help-modal").style.display = "flex";
   }
@@ -903,6 +920,7 @@
     updateLegend();
     updateKPIsAndDetails();
     drawMiniChart();
+    renderTooltip();
 
     if (overlay) {
       overlay.setProps({ layers: buildLayers() });
@@ -930,6 +948,7 @@
         document.querySelectorAll("#mode-tabs .seg-btn").forEach((b) => b.classList.remove("active"));
         btn.classList.add("active");
         state.mode = btn.dataset.mode;
+        state.hoveredInfo = null;
         syncMetricDropdown();
         renderAll();
       });
@@ -1068,6 +1087,9 @@
           state.leftCollapsed = true;
           state.rightCollapsed = true;
           syncPanelVisibility();
+        } else if (state.hoveredInfo) {
+          state.hoveredInfo = null;
+          renderTooltip();
         }
         return;
       }
